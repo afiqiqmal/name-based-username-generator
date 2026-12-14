@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Afiqiqmal\UsernameGenerator\Tests;
 
 use InvalidArgumentException;
+use Afiqiqmal\UsernameGenerator\ChineseDialect;
 use Afiqiqmal\UsernameGenerator\Exceptions\UsernameUnavailableException;
 use Afiqiqmal\UsernameGenerator\NameOrder;
 use Afiqiqmal\UsernameGenerator\UsernameGenerator;
@@ -286,6 +287,115 @@ final class UsernameGeneratorTest extends TestCase
 
         $this->assertSame(['johnsmith1', 'johnsmith2'], $generator->check('johnsmith', suggestions: 2)->suggestions);
         $this->assertSame([], $generator->check('johnsmith', 'John Smith', 0)->suggestions);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function chineseSurnames(): iterable
+    {
+        yield 'Chen' => ['陈小明', 'xiaomingchen', 'xiaomingtan', 'xiaomingchan'];
+        yield 'traditional' => ['陳小明', 'xiaomingchen', 'xiaomingtan', 'xiaomingchan'];
+        yield 'Lin' => ['林志玲', 'zhilinglin', 'zhilinglim', 'zhilinglam'];
+        yield 'Huang' => ['黄伟', 'weihuang', 'weing', 'weiwong'];
+        yield 'Zhang' => ['張學友', 'xueyouzhang', 'xueyouteo', 'xueyoucheong'];
+        yield 'compound' => ['欧阳娜娜', 'nanaouyang', 'nanaouyang', 'nanaauyong'];
+        yield 'spaced' => ['王 菲', 'feiwang', 'feiong', 'feiwong'];
+        yield 'Latin letters unchanged' => ['Chen Xiaoming', 'chenxiaoming', 'chenxiaoming', 'chenxiaoming'];
+    }
+
+    #[DataProvider('chineseSurnames')]
+    public function testChineseDialect(string $name, string $mandarin, string $hokkien, string $cantonese): void
+    {
+        $this->assertSame($mandarin, UsernameGenerator::make()->generate($name));
+        $this->assertSame($hokkien, UsernameGenerator::make()->chineseDialect(ChineseDialect::Hokkien)->generate($name));
+        $this->assertSame($cantonese, UsernameGenerator::make()->chineseDialect(ChineseDialect::Cantonese)->generate($name));
+    }
+
+    public function testChineseDialectInInitials(): void
+    {
+        $this->assertSame('TX', UsernameGenerator::make()->chineseDialect(ChineseDialect::Hokkien)->initials('陈小明'));
+        $this->assertSame('CX', UsernameGenerator::make()->initials('陈小明'));
+    }
+
+    public function testBlockedWordsAreSkipped(): void
+    {
+        $generator = UsernameGenerator::make();
+
+        $this->assertSame(['alopez', 'lopezana', 'ana'], $generator->suggest('Ana Lopez', 3));
+        $this->assertSame('susanallen', $generator->generate('Susan Allen'));
+        $this->assertSame('katarzyna.zielinski', $generator->separator('.')->generate('Katarzyna Zieliński'));
+        $this->assertSame('ana.lopez', $generator->separator('.')->generate('Ana Lopez'));
+        $this->assertSame('kaikongkim', $generator->patterns(['{initials}', '{first}{last}'])->generate('Kim Kai Kong'));
+    }
+
+    public function testBlockedWordsInTheOwnNameAreAllowed(): void
+    {
+        $this->assertSame('dicksmith', UsernameGenerator::make()->generate('Dick Smith'));
+        $this->assertSame('nazira.hassan', UsernameGenerator::make()->separator('.')->generate('Nazira Hassan'));
+    }
+
+    public function testBlockedWordsCanBeReplaced(): void
+    {
+        $this->assertSame('jsmith', UsernameGenerator::make()->blockedWords(['JOHNS'])->generate('John Smith'));
+        $this->assertSame('analopez', UsernameGenerator::make()->blockedWords([])->generate('Ana Lopez'));
+    }
+
+    /**
+     * @return iterable<string, array{string, ?string, bool}>
+     */
+    public static function offensiveUsernames(): iterable
+    {
+        yield 'at the start' => ['fuckyou', null, true];
+        yield 'at the end' => ['john.dick', null, true];
+        yield 'digits as letters' => ['sh1t.happens', null, true];
+        yield 'split by separators' => ['a.nal', null, true];
+        yield 'with digits after' => ['nazi88', null, true];
+        yield 'Malay' => ['pukimak123', null, true];
+        yield 'inside a word' => ['susan.allen', null, false];
+        yield 'in the own name' => ['dick.smith', 'Dick Smith', false];
+        yield 'not in the own name' => ['dick.smith', 'John Smith', true];
+    }
+
+    #[DataProvider('offensiveUsernames')]
+    public function testCheckFindsOffensiveWords(string $username, ?string $name, bool $offensive): void
+    {
+        $check = UsernameGenerator::make()->check($username, $name, 2);
+
+        $this->assertSame($offensive, in_array('Choose a username without offensive words.', $check->problems, true));
+        foreach ($check->suggestions as $suggestion) {
+            $this->assertStringNotContainsString('fuck', $suggestion);
+            $this->assertStringNotContainsString('nazi', $suggestion);
+        }
+    }
+
+    public function testGenerateManyGivesEachNameItsOwnUsername(): void
+    {
+        $generator = UsernameGenerator::make()->separator('.')->taken(fn (string $u): bool => $u === 'ahmad.hakim');
+
+        $this->assertSame(
+            [7 => 'a.hakim', 9 => 'ahmad.h', 'x' => 'hakim.ahmad', 12 => 'siti.aminah'],
+            $generator->generateMany([7 => 'Ahmad Hakim', 9 => 'Ahmad Hakim', 'x' => ['given' => 'Ahmad', 'family' => 'Hakim'], 12 => 'Siti Aminah']),
+        );
+    }
+
+    public function testGenerateManyWithBatchCheck(): void
+    {
+        $asked = [];
+        $generator = UsernameGenerator::make()->separator('.')->takenIn(function (array $candidates) use (&$asked): array {
+            $asked[] = $candidates;
+
+            return ['ahmad.hakim'];
+        });
+
+        $this->assertSame(['a.hakim', 'ahmad.h'], $generator->generateMany(['Ahmad Hakim', 'Ahmad Hakim']));
+        $this->assertCount(2, $asked);
+        $this->assertNotContains('a.hakim', $asked[1], 'usernames given earlier in the batch are not asked about again');
+    }
+
+    public function testGenerateManyOfNothing(): void
+    {
+        $this->assertSame([], UsernameGenerator::make()->generateMany([]));
     }
 
     public function testInvalidSeparatorIsRejected(): void

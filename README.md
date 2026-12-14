@@ -417,6 +417,19 @@ $user = retry(3, fn () => User::create([
 ]));
 ```
 
+## Many names at once
+
+For an import, `generateMany()` gives every name its own username, different from the others in the batch and from those taken. Keys are kept:
+
+```php
+$usernames = $generator->separator('.')
+    ->takenIn(fn (array $candidates) => User::whereIn('username', $candidates)->pluck('username')->all())
+    ->generateMany($rows->pluck('name', 'id'));
+// [17 => 'ahmad.hakim', 18 => 'a.hakim', 19 => 'siti.aminah', …]
+```
+
+Usernames given earlier in the batch are known without asking the database again, so save the rows after the whole batch is generated.
+
 ## Separate name fields
 
 When your form asks for the given name and the family name separately, pass both. Which part is the family name is then not guessed:
@@ -514,6 +527,8 @@ UsernameGenerator::make()
     ->fallback('member')             // base when nothing usable is left of the name (default 'user')
     ->skipNamePrefixes()             // leave out Mohd, Muhammad, Wan, Syed… (default off)
     ->order(NameOrder::FamilyFirst)  // Auto (default), GivenFirst or FamilyFirst
+    ->chineseDialect(ChineseDialect::Hokkien)  // Mandarin (default), Hokkien or Cantonese
+    ->blockedWords(['badword'])      // replaces the default offensive-word list; [] turns it off
     ->patterns(['{first}{sep}{last}', '{f}{sep}{last}'])
     ->patronymicPatterns(['{first}{sep}{middle}', '{first}{sep}{last}']);
 ```
@@ -544,6 +559,29 @@ A pattern is skipped when a placeholder it uses is empty (for example `{last}` f
 - Chinese and Korean in Latin letters: a known surname followed only by single syllables (`Tan Wei Ming`, `Lee Kuan Yew`, `Kim Min-jun`, `Wong Kar-Wai`). `Lee Smith` and `Kim Kardashian` stay given name first, because Smith and Kardashian aren't syllables.
 
 Everything else is given name first. Hungarian `Nagy János` can't be told apart from a Western name: pass `NameOrder::FamilyFirst` when you know, or [the parts separately](#separate-name-fields).
+
+### Chinese surnames in Hokkien or Cantonese
+
+Malaysian and Singaporean Chinese usually spell their surname the Hokkien or Cantonese way, not in Mandarin pinyin. Names in Chinese characters can follow that:
+
+| Name | Mandarin (default) | `ChineseDialect::Hokkien` | `ChineseDialect::Cantonese` |
+|---|---|---|---|
+| 陈小明 | `xiaomingchen` | `xiaomingtan` | `xiaomingchan` |
+| 林志玲 | `zhilinglin` | `zhilinglim` | `zhilinglam` |
+| 黄伟 | `weihuang` | `weing` | `weiwong` |
+| 張學友 | `xueyouzhang` | `xueyouteo` | `xueyoucheong` |
+
+About 80 common surnames are covered, in simplified and traditional characters. The given name stays in pinyin, and names already written in Latin letters (`Tan Wei Ming`) are not changed. Families differ, so when people type their name in Latin letters too, that spelling is the one to use.
+
+### Offensive words
+
+Usernames that start or end with an offensive word, in English, Malay, Indonesian, Hokkien, Cantonese or Tamil, are skipped. Each part between separators and digits is checked, and the letters together (`a.nal`):
+
+- `Ana Lopez` gives `alopez`, not `analopez`; with a dot, `ana.lopez` is fine.
+- Words inside a name are not touched: `susan.allen`, `katarzyna.zielinski`.
+- Words in the person's own name are allowed: `Dick Smith` keeps `dicksmith`.
+
+`check()` reports them too (`Choose a username without offensive words.`), reading digits as letters (`sh1t`). A list can't catch every spelling (`xfuckx` gets through), so keep a way for users to report a username. `DEFAULT_BLOCKED_WORDS` has the list; `blockedWords()` replaces it.
 
 ### Parsing only
 

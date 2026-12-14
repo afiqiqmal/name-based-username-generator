@@ -129,9 +129,15 @@ final class Romanizer
         return implode('', array_map($this->romanizeWord(...), $words));
     }
 
-    public function romanizeFamily(string $family): string
+    public function romanizeFamily(string $family, ChineseDialect $dialect = ChineseDialect::Mandarin): string
     {
-        return self::KOREAN_SURNAMES[$family] ?? Japanese::SURNAMES[$family] ?? $this->romanize($family);
+        $dialectal = match ($dialect) {
+            ChineseDialect::Mandarin => null,
+            ChineseDialect::Hokkien => ChineseSurnames::HOKKIEN[$family] ?? null,
+            ChineseDialect::Cantonese => ChineseSurnames::CANTONESE[$family] ?? null,
+        };
+
+        return self::KOREAN_SURNAMES[$family] ?? Japanese::SURNAMES[$family] ?? $dialectal ?? $this->romanize($family);
     }
 
     /** A given name, read as Japanese after a Japanese surname in kanji. */

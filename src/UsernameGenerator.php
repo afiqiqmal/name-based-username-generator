@@ -53,6 +53,21 @@ final class UsernameGenerator
     ];
 
     /**
+     * Words a username must not start or end with, in English, Malay, Indonesian, Hokkien,
+     * Cantonese and Tamil. Each part between separators and digits is checked ("fuckyou",
+     * "john.dick", "a.nal" are caught; "susan.allen" and "katarzyna.zielinski" are not), except
+     * words that are in the person's own name: Dick Smith and Hancock keep their names.
+     */
+    public const DEFAULT_BLOCKED_WORDS = [
+        'fuck', 'shit', 'cunt', 'bitch', 'whore', 'slut', 'cock', 'dick', 'pussy', 'penis', 'vagina', 'anal',
+        'anus', 'asshole', 'rape', 'rapist', 'nazi', 'hitler', 'nigger', 'nigga', 'faggot', 'retard', 'porn',
+        'sexy', 'tits', 'boobs', 'wank', 'bastard', 'dildo', 'horny', 'orgasm', 'jizz', 'milf', 'kkk',
+        'pukimak', 'puki', 'kimak', 'lancau', 'butoh', 'pantat', 'pundek', 'babi', 'bangsat', 'bodoh', 'celaka',
+        'kontol', 'memek', 'ngentot', 'jembut', 'pelacur', 'sundal', 'haramjadah', 'keparat',
+        'chibai', 'kanina', 'lanjiao', 'diulei', 'punda', 'thevidiya',
+    ];
+
+    /**
      * Malay and Muslim name prefixes and hereditary titles that people usually leave out of
      * usernames: "Mohd Faizal" goes by Faizal, "Wan Nur Aina" by Nur Aina.
      */
@@ -95,6 +110,11 @@ final class UsernameGenerator
     private bool $skipNamePrefixes = false;
 
     private NameOrder $order = NameOrder::Auto;
+
+    private ChineseDialect $chineseDialect = ChineseDialect::Mandarin;
+
+    /** @var list<string> */
+    private array $blockedWords = self::DEFAULT_BLOCKED_WORDS;
 
     /** @var (Closure(string): bool)|null */
     private ?Closure $taken = null;
@@ -228,6 +248,28 @@ final class UsernameGenerator
     }
 
     /**
+     * How Chinese surnames in Chinese characters are spelled: 陈 is "chen" in Mandarin (the
+     * default), "tan" in Hokkien and "chan" in Cantonese. Given names stay in pinyin.
+     */
+    public function chineseDialect(ChineseDialect $dialect): self
+    {
+        return $this->with('chineseDialect', $dialect);
+    }
+
+    /**
+     * Words usernames must not contain. Replaces DEFAULT_BLOCKED_WORDS; an empty list turns the
+     * check off. Only letters a-z count.
+     *
+     * @param list<string> $words
+     */
+    public function blockedWords(array $words): self
+    {
+        $words = array_map(static fn (string $w): string => (string) preg_replace('/[^a-z]/', '', strtolower($w)), $words);
+
+        return $this->with('blockedWords', array_values(array_unique(array_filter($words, static fn (string $w): bool => $w !== ''))));
+    }
+
+    /**
      * Tell the generator which usernames already exist, one at a time.
      *
      * @param callable(string): bool $taken returns true when the username is already used
@@ -296,7 +338,7 @@ final class UsernameGenerator
         $letters = [];
         foreach ($parts as [$text, $role]) {
             $latin = match ($role) {
-                'family' => $this->romanizer->romanizeFamily($text),
+                'family' => $this->romanizer->romanizeFamily($text, $this->chineseDialect),
                 'given' => $this->romanizer->romanizeGiven($text, $parsed->family),
                 default => $this->romanizer->romanize($text),
             };
@@ -360,7 +402,8 @@ final class UsernameGenerator
         }
 
         $username = mb_strtolower(trim($username));
-        $problems = $this->problems($username);
+        $allowed = $name === null ? [] : $this->allowedWords($this->values($this->parse($name)));
+        $problems = $this->problems($username, $allowed);
         $available = $problems === [] && iterator_to_array($this->free([$username]), false) !== [];
 
         if ($problems === [] && !$available) {
@@ -369,7 +412,7 @@ final class UsernameGenerator
 
         $list = [];
         if (!$available && $suggestions > 0) {
-            foreach ($this->available($this->similar($username, $name)) as $candidate) {
+            foreach ($this->available($this->similar($username, $name, $allowed)) as $candidate) {
                 $list[] = $candidate;
                 if (count($list) === $suggestions) {
                     break;
@@ -432,6 +475,45 @@ final class UsernameGenerator
         }
 
         return $suggestions;
+    }
+
+    /**
+     * Usernames for many names at once, such as the rows of an import, each different from the
+     * others and from those taken. The keys are kept: pass rows keyed by ID to get usernames keyed
+     * by ID.
+     *
+     * @template TKey of array-key
+     * @param iterable<TKey, string|array{given?: ?string, family?: ?string}> $names
+     * @return array<TKey, string>
+     * @throws UsernameUnavailableException when every candidate for a name is taken
+     */
+    public function generateMany(iterable $names): array
+    {
+        $used = [];
+        $generator = clone $this;
+
+        if ($this->takenIn !== null) {
+            $takenIn = $this->takenIn;
+            $generator->takenIn = static function (array $candidates) use ($takenIn, &$used): array {
+                $inBatch = array_values(array_filter($candidates, static fn (string $c): bool => isset($used[$c])));
+                $rest = array_values(array_diff($candidates, $inBatch));
+
+                return $rest === [] ? $inBatch : [...$inBatch, ...$takenIn($rest)];
+            };
+        } else {
+            $taken = $this->taken;
+            $generator->taken = static function (string $candidate) use ($taken, &$used): bool {
+                return isset($used[$candidate]) || ($taken !== null && $taken($candidate));
+            };
+        }
+
+        $usernames = [];
+        foreach ($names as $key => $name) {
+            $usernames[$key] = $username = $generator->generate($name);
+            $used[$username] = true;
+        }
+
+        return $usernames;
     }
 
     /**
@@ -513,9 +595,11 @@ final class UsernameGenerator
         $seen = [];
         $base = null;
 
+        $allowed = $this->allowedWords($values);
+
         foreach ($parsed->patronymic ? $this->patronymicPatterns : $this->patterns as $pattern) {
             $candidate = $this->render($pattern, $values);
-            if ($candidate === null) {
+            if ($candidate === null || $this->offensive($candidate, $allowed)) {
                 continue;
             }
 
@@ -638,13 +722,17 @@ final class UsernameGenerator
      * then the typed one with random numbers when there is no name.
      *
      * @param string|array{given?: ?string, family?: ?string}|null $name
+     * @param list<string> $allowed blocked words in the person's own name
      * @return Generator<int, string>
      */
-    private function similar(string $username, string|array|null $name): Generator
+    private function similar(string $username, string|array|null $name, array $allowed): Generator
     {
         $seen = [$username => true];
         $ascii = (string) preg_replace_callback('/[^\x00-\x7F]+/u', fn (array $m): string => $this->romanizer->romanize($m[0]), $username);
         $base = $this->cut($this->clean($ascii), $this->maxLength);
+        if ($this->offensive($base, $allowed, typed: true)) {
+            $base = '';
+        }
 
         if ($base !== '') {
             if ($this->acceptable($base) && !isset($seen[$base])) {
@@ -667,9 +755,10 @@ final class UsernameGenerator
     }
 
     /**
+     * @param list<string> $allowed blocked words in the person's own name
      * @return list<string>
      */
-    private function problems(string $username): array
+    private function problems(string $username, array $allowed): array
     {
         $problems = [];
 
@@ -698,7 +787,70 @@ final class UsernameGenerator
             $problems[] = sprintf('"%s" is reserved.', $username);
         }
 
+        if ($this->offensive($username, $allowed, typed: true)) {
+            $problems[] = 'Choose a username without offensive words.';
+        }
+
         return $problems;
+    }
+
+    /**
+     * The blocked words in the person's own name, which their usernames may contain.
+     *
+     * @param array<string, string> $values
+     * @return list<string>
+     */
+    private function allowedWords(array $values): array
+    {
+        $parts = array_map(
+            static fn (string $part): string => (string) preg_replace('/[^a-z]/', '', $part),
+            [$values['first'], $values['last'], ...explode($this->separator === '' ? ' ' : $this->separator, $values['middle'])],
+        );
+
+        return array_values(array_filter(
+            $this->blockedWords,
+            static function (string $word) use ($parts): bool {
+                foreach ($parts as $part) {
+                    if (str_contains($part, $word)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            },
+        ));
+    }
+
+    /**
+     * Whether a part of the username between separators and digits starts or ends with a blocked
+     * word, or its letters together are one ("a.nal"). A typed username is also read with digits
+     * as letters ("sh1t").
+     *
+     * @param list<string> $allowed
+     */
+    private function offensive(string $username, array $allowed, bool $typed = false): bool
+    {
+        if ($typed) {
+            $username = strtr($username, ['0' => 'o', '1' => 'i', '3' => 'e', '4' => 'a', '5' => 's', '7' => 't', '@' => 'a', '$' => 's']);
+        }
+        $parts = preg_split('/[^a-z]+/', $username, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $letters = implode('', $parts);
+
+        foreach ($this->blockedWords as $word) {
+            if (in_array($word, $allowed, true)) {
+                continue;
+            }
+            if ($letters === $word) {
+                return true;
+            }
+            foreach ($parts as $part) {
+                if (str_starts_with($part, $word) || str_ends_with($part, $word)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /** The generator with the taken callbacks given whole addresses at the domain. */
@@ -771,7 +923,7 @@ final class UsernameGenerator
     private function values(ParsedName $parsed): array
     {
         $first = $this->romanizer->romanizeGiven($parsed->given, $parsed->family);
-        $last = $parsed->family === null ? '' : $this->romanizer->romanizeFamily($parsed->family);
+        $last = $parsed->family === null ? '' : $this->romanizer->romanizeFamily($parsed->family, $this->chineseDialect);
         $middles = array_values(array_filter(array_map($this->romanizer->romanize(...), $parsed->middle)));
 
         return [
