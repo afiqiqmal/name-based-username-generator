@@ -1,0 +1,48 @@
+{
+    "name": "afiqiqmal/name-based-username-generator",
+    "description": "Generate usernames from real names in any culture and script: Latin, Cyrillic, Greek, Chinese, Korean, Japanese kana, Arabic, Hebrew, Thai, Devanagari and more.",
+    "keywords": [
+        "username",
+        "generator",
+        "name",
+        "transliteration",
+        "i18n",
+        "slug"
+    ],
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://github.com/afiqiqmal/name-based-username-generator",
+    "authors": [
+        {
+            "name": "Hafiq",
+            "homepage": "https://github.com/afiqiqmal"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/afiqiqmal/name-based-username-generator/issues",
+        "source": "https://github.com/afiqiqmal/name-based-username-generator"
+    },
+    "require": {
+        "php": "^8.2",
+        "ext-intl": "*",
+        "ext-mbstring": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Afiqiqmal\\UsernameGenerator\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Afiqiqmal\\UsernameGenerator\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
