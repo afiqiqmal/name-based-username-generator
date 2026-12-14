@@ -18,28 +18,47 @@ final class NameParser
      * Words that are also common names (Pan, Pak, Tuan, Imam, Gen, Ma) are deliberately left out.
      */
     private const TITLES = [
+        'yang amat berhormat', 'yang berbahagia', 'tuan haji', 'puan hajjah', 'puan hajah',
+        'datuk wira', 'dato wira', 'datuk paduka', 'dato paduka',
         'tan sri', 'puan sri', 'toh puan', 'datuk seri', 'dato seri', 'datin seri', 'datuk sri', 'dato sri', 'datin sri', 'datin paduka', 'yang berhormat',
         'mr', 'mrs', 'ms', 'miss', 'mx', 'master', 'dr', 'doctor', 'prof', 'professor', 'sir', 'dame', 'lord', 'lady',
         'rev', 'reverend', 'fr', 'father', 'pastor', 'capt', 'captain', 'col', 'sgt', 'lt', 'maj', 'cpl',
-        'haji', 'hajjah', 'hj', 'hjh', 'datuk', 'dato', 'datin', 'tun', 'ir', 'ts', 'encik', 'en', 'cik', 'puan', 'pn',
-        'sheikh', 'shaikh', 'sheik', 'ustaz', 'ustazah',
+        'haji', 'hajjah', 'hajah', 'hj', 'hjh', 'yb', 'yab', 'ybhg', 'ybrs', 'datuk', 'dato', 'datin', 'tun', 'ir', 'ts', 'encik', 'en', 'cik', 'puan', 'pn',
+        'sheikh', 'shaikh', 'sheik', 'syeikh', 'ustaz', 'ustazah', 'ustadz', 'drs', 'dra',
         'herr', 'frau', 'monsieur', 'madame', 'mme', 'mlle', 'señor', 'senor', 'señora', 'senora', 'señorita', 'srta',
         'sr', 'sra', 'dott', 'dottssa', 'sig', 'sigra', 'signor', 'signora', 'bapak', 'ibu',
         'shri', 'shree', 'smt', 'kumari', 'gospodin', 'gospozha',
+        // Thai: Mr, Mrs, Miss, Master (ด.ช.), Miss for girls (ด.ญ.)
+        'นาย', 'นาง', 'นางสาว', 'ดช', 'ดญ',
     ];
+
+    /** Thai titles, often written without a space before the name: "นายสมชาย". */
+    private const THAI_TITLES = ['นางสาว', 'นาย', 'นาง'];
 
     /** Trailing suffixes and post-nominals, compared lowercase without dots. */
     private const SUFFIXES = [
         'jr', 'sr', 'snr', 'jnr', 'junior', 'senior', 'ii', 'iii', 'iv',
         'phd', 'md', 'dds', 'esq', 'cpa', 'mba', 'msc', 'bsc', 'jd', 'rn', 'obe', 'mbe', 'cbe', 'kbe',
+        'mbbs', 'llb', 'llm', 'dphil', 'cfa', 'pmp', 'frcs', 'mrcp', '2nd', '3rd', '4th',
+        // Indonesian degrees: S.H., S.E., S.Kom., M.M.…
+        'sh', 'se', 'skom', 'spd', 'ssi', 'sked', 'sag', 'ssos', 'mm', 'mh', 'mkom', 'msi', 'mpd', 'mt',
     ];
 
     /** Lowercase particles that belong to the family name that follows them. */
     private const PARTICLES = [
         'van', 'von', 'der', 'den', 'de', 'del', 'della', 'delle', 'dello', 'degli', 'dei', 'di', 'da', 'das', 'do',
         'dos', 'du', 'des', 'dela', 'delos', 'la', 'le', 'lo', 'las', 'los', 'ter', 'ten', 'te', 'zu', 'zum', 'zur', 'af', 'av',
-        'al', 'el', 'ben', 'bat', 'آل', 'st', 'saint', 'sainte', 'mac', 'ap', 'ó', 'ní', 'nic', 'ui',
+        'al', 'el', 'ben', 'bat', 'آل', 'st', 'saint', 'sainte', 'mac', 'ap', 'ó', 'ní', 'nic', 'ui', 't', 'und',
     ];
+
+    /** Arabic particles that start a family or tribe name after the father's name: "bin Salman Al Saud". */
+    private const TRIBE_PARTICLES = ['al', 'el', 'آل'];
+
+    /**
+     * Turkic words after the father's name, meaning "son of" or "daughter of": in
+     * "İlham Heydər oğlu Əliyev", Heydər oğlu is the patronymic, not a middle name.
+     */
+    private const TURKIC_PATRONYMICS = ['oglu', 'oğlu', 'ogly', 'ogli', 'oğli', 'qizi', 'qızı', 'kizi', 'kızı', 'gizi', 'kyzy', 'qyzy', 'uly', 'uulu'];
 
     /** Lowercase words that mean "child of"; what follows is the father's name, not a family name. */
     private const PATRONYMIC_CONNECTORS = [
@@ -48,7 +67,7 @@ final class NameParser
     ];
 
     /** Arabic prefixes that form one given name with the next word ("Abdul Rahman", "Abu Bakar"). */
-    private const GIVEN_NAME_PREFIXES = ['abd', 'abdul', 'abdel', 'abdal', 'abdil', 'abdur', 'abu', 'abou'];
+    private const GIVEN_NAME_PREFIXES = ['abd', 'abdul', 'abdel', 'abdal', 'abdil', 'abdur', 'abu', 'abou', 'عبد', 'ابو', 'أبو'];
 
     /** Two-character surnames, in simplified and traditional Chinese and in Korean. */
     private const COMPOUND_SURNAMES = [
@@ -96,8 +115,8 @@ final class NameParser
         $name = $this->clean($name);
 
         // "John·Smith" / "ジョン・スミス": a foreign name written in CJK, always given name first.
-        if (preg_match('/[·・•]/u', $name) === 1) {
-            $name = (string) preg_replace('/\s*[·・•]\s*/u', ' ', $name);
+        if (preg_match('/[·・•‧･]/u', $name) === 1) {
+            $name = (string) preg_replace('/\s*[·・•‧･]\s*/u', ' ', $name);
             $order = $order === NameOrder::Auto ? NameOrder::GivenFirst : $order;
         }
 
@@ -106,7 +125,7 @@ final class NameParser
             $order = NameOrder::GivenFirst;
         }
 
-        $tokens = $this->stripSuffixes($this->stripTitles($this->tokenize($name)));
+        $tokens = $this->stripTrailingConnectors($this->stripSuffixes($this->stripTitles($this->tokenize($name))));
 
         if ($tokens === []) {
             return new ParsedName('');
@@ -114,6 +133,12 @@ final class NameParser
 
         if ($order === NameOrder::Auto && ($romanized = $this->parseRomanizedEastAsian($tokens)) !== null) {
             return $romanized;
+        }
+
+        // "Иванов Иван Иванович": Russian, Ukrainian and Belarusian forms put the family name first
+        // when the patronymic comes last.
+        if ($order === NameOrder::Auto && count($tokens) === 3 && $this->isEastSlavicPatronymic($tokens[2]) && !$this->isEastSlavicPatronymic($tokens[1])) {
+            return new ParsedName($tokens[1], [$tokens[2]], $tokens[0], order: NameOrder::FamilyFirst);
         }
 
         if ($order === NameOrder::Auto) {
@@ -175,7 +200,31 @@ final class NameParser
      */
     private function tokenize(string $name): array
     {
-        return array_values(array_filter(explode(' ', $name), fn (string $t): bool => $this->key($t) !== ''));
+        $tokens = [];
+
+        foreach (explode(' ', $name) as $i => $token) {
+            // A title written without a space: "Dr.John", "Hj.Ahmad", "นายสมชาย".
+            if (preg_match('/^([^.]+)\.(\p{L}.*)$/u', $token, $match) === 1 && in_array($this->key($match[1]), self::TITLES, true)) {
+                $tokens[] = $match[1].'.';
+                $token = $match[2];
+            } elseif ($i === 0) {
+                foreach (self::THAI_TITLES as $title) {
+                    if (str_starts_with($token, $title)) {
+                        if (mb_strlen($token) - mb_strlen($title) >= 2) {
+                            $tokens[] = $title;
+                            $token = substr($token, strlen($title));
+                        }
+                        break;
+                    }
+                }
+            }
+
+            if ($this->key($token) !== '') {
+                $tokens[] = $token;
+            }
+        }
+
+        return $tokens;
     }
 
     /**
@@ -222,6 +271,37 @@ final class NameParser
     }
 
     /**
+     * "Ahmad Ismail bin" (an unfinished form field) becomes "Ahmad Ismail".
+     *
+     * @param list<string> $tokens
+     * @return list<string>
+     */
+    private function stripTrailingConnectors(array $tokens): array
+    {
+        // "Wang Bin", "Li Bin": a Chinese given name, not a connector.
+        if (count($tokens) === 2 && in_array($this->fold($tokens[0]), self::ROMANIZED_SURNAMES, true)) {
+            return $tokens;
+        }
+
+        while (count($tokens) > 1 && $this->isConnector(end($tokens))) {
+            array_pop($tokens);
+        }
+
+        return $tokens;
+    }
+
+    private function isConnector(string $token): bool
+    {
+        return in_array($this->key($token, keepSlash: true), self::PATRONYMIC_CONNECTORS, true);
+    }
+
+    /** Ivanovich, Ivanovna, Іванівна, Ильич: a Russian, Ukrainian or Belarusian patronymic. */
+    private function isEastSlavicPatronymic(string $token): bool
+    {
+        return preg_match('/(ович|евич|ьич|овна|евна|ична|івна|ївна|ovich|evich|ovna|evna|ivna|ichna)$/iu', $token) === 1;
+    }
+
+    /**
      * @param list<string> $tokens
      */
     private function detectOrder(array $tokens): NameOrder
@@ -253,8 +333,9 @@ final class NameParser
             return null;
         }
 
-        foreach ($tokens as $token) {
-            if (in_array($this->key($token, keepSlash: true), self::PATRONYMIC_CONNECTORS, true)) {
+        // "Ahmad bin Ali" is Malay; "Wang Bin" is Chinese (Bin is a given name).
+        foreach (array_slice($tokens, 1, -1) as $token) {
+            if ($this->isConnector($token)) {
                 return null;
             }
         }
@@ -339,6 +420,13 @@ final class NameParser
         }
 
         $family = array_shift($tokens);
+
+        // "王 小 明", "김 민 준": a given name written one character at a time.
+        $singleCharacters = array_filter($tokens, fn (string $t): bool => preg_match('/^[\p{Han}\p{Hangul}]$/u', $t) !== 1) === [];
+        if (count($tokens) > 1 && $singleCharacters) {
+            return new ParsedName(implode('', $tokens), family: $family, order: NameOrder::FamilyFirst);
+        }
+
         $given = array_pop($tokens);
 
         return new ParsedName($given, $tokens, $family, order: NameOrder::FamilyFirst);
@@ -373,13 +461,13 @@ final class NameParser
     private function parseGivenFirst(array $tokens): ParsedName
     {
         foreach ($tokens as $i => $token) {
-            if ($i > 0 && $i < count($tokens) - 1 && in_array($this->key($token, keepSlash: true), self::PATRONYMIC_CONNECTORS, true)) {
+            if ($i > 0 && $i < count($tokens) - 1 && $this->isConnector($token)) {
                 $given = $this->takeGiven(array_slice($tokens, 0, $i));
 
                 return new ParsedName(
                     $given[0],
                     $given[1],
-                    implode(' ', $this->stripTitles(array_slice($tokens, $i + 1))),
+                    implode(' ', $this->fatherName(array_slice($tokens, $i + 1))),
                     patronymic: true,
                 );
             }
@@ -391,14 +479,52 @@ final class NameParser
 
         // The family name is the last word plus any particles before it, leaving at least one given name.
         $start = count($tokens) - 1;
-        while ($start > 1 && in_array(mb_strtolower($tokens[$start - 1]), self::PARTICLES, true)) {
+        while ($start > 1 && in_array($this->key($tokens[$start - 1]), self::PARTICLES, true)) {
             $start--;
         }
 
         $family = implode(' ', array_slice($tokens, $start));
         [$given, $middle] = $this->takeGiven(array_slice($tokens, 0, $start));
 
-        return new ParsedName($given, $middle, $family);
+        return new ParsedName($given, $this->withoutTurkicPatronymic($middle), $family);
+    }
+
+    /**
+     * The father's name after "bin", "binti", "a/l"…, without titles, and without the
+     * grandfather's or tribe name that may follow: "bin Ali bin Abu Bakar" is Ali,
+     * "bin Salman Al Saud" is Salman.
+     *
+     * @param list<string> $tokens
+     * @return list<string>
+     */
+    private function fatherName(array $tokens): array
+    {
+        $tokens = $this->stripTitles($tokens);
+
+        foreach ($tokens as $i => $token) {
+            if ($i > 0 && ($this->isConnector($token) || in_array($this->key($token), self::TRIBE_PARTICLES, true))) {
+                return array_slice($tokens, 0, $i);
+            }
+        }
+
+        return $tokens;
+    }
+
+    /**
+     * @param list<string> $middle
+     * @return list<string>
+     */
+    private function withoutTurkicPatronymic(array $middle): array
+    {
+        foreach ($middle as $i => $word) {
+            if ($i > 0 && in_array($this->key($word), self::TURKIC_PATRONYMICS, true)) {
+                array_splice($middle, $i - 1, 2);
+
+                return $middle;
+            }
+        }
+
+        return $middle;
     }
 
     /**

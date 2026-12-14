@@ -6,6 +6,7 @@ namespace Afiqiqmal\UsernameGenerator\Tests;
 
 use Afiqiqmal\UsernameGenerator\NameOrder;
 use Afiqiqmal\UsernameGenerator\NameParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class NameParserTest extends TestCase
@@ -139,5 +140,54 @@ final class NameParserTest extends TestCase
     public function testEmptyName(): void
     {
         $this->assertSame('', $this->parser->parse('   ')->given);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, list<string>, ?string}>
+     */
+    public static function edgeCases(): iterable
+    {
+        yield 'title without a space' => ['Dr.John Smith', 'John', [], 'Smith'];
+        yield 'Malay title without a space' => ['Hj.Ahmad bin Ismail', 'Ahmad', [], 'Ismail'];
+        yield 'unfinished patronymic' => ['Ahmad Ismail bin', 'Ahmad', [], 'Ismail'];
+        yield 'connector only' => ['Ahmad bin', 'Ahmad', [], null];
+        yield 'grandfather after the father' => ['Ahmad bin Ali bin Abu Bakar', 'Ahmad', [], 'Ali'];
+        yield 'tribe name after the father' => ['Mohammed bin Salman Al Saud', 'Mohammed', [], 'Salman'];
+        yield 'Chinese given name Bin' => ['Wang Bin', 'Bin', [], 'Wang'];
+        yield 'Chinese one character at a time' => ['王 小 明', '小明', [], '王'];
+        yield 'Korean one character at a time' => ['김 민 준', '민준', [], '김'];
+        yield 'Russian family name first' => ['Иванов Иван Иванович', 'Иван', ['Иванович'], 'Иванов'];
+        yield 'Russian given name first' => ['Иван Иванович Иванов', 'Иван', ['Иванович'], 'Иванов'];
+        yield 'Belarusian surname like a patronymic' => ['Станислав Станиславович Шушкевич', 'Станислав', ['Станиславович'], 'Шушкевич'];
+        yield 'Ukrainian family name first' => ['Ковальчук Олена Іванівна', 'Олена', ['Іванівна'], 'Ковальчук'];
+        yield 'Russian in Latin letters' => ['Ivanov Ivan Ivanovich', 'Ivan', ['Ivanovich'], 'Ivanov'];
+        yield 'Thai title' => ['นาย สมชาย ใจดี', 'สมชาย', [], 'ใจดี'];
+        yield 'Thai title without a space' => ['นางสาวมาลี ศรีสุข', 'มาลี', [], 'ศรีสุข'];
+        yield 'Tuan Haji' => ['Tuan Haji Ahmad Ismail', 'Ahmad', [], 'Ismail'];
+        yield 'Hajah' => ['Hajah Siti Aminah binti Hassan', 'Siti', ['Aminah'], 'Hassan'];
+        yield 'Yang Berhormat' => ['YB Datuk Wira Ahmad Ismail', 'Ahmad', [], 'Ismail'];
+        yield 'Yang Amat Berhormat' => ['Yang Amat Berhormat Ahmad Ismail', 'Ahmad', [], 'Ismail'];
+        yield 'Indonesian degrees after a comma' => ['Budi Santoso, S.H., M.H.', 'Budi', [], 'Santoso'];
+        yield 'Indonesian degree' => ['Budi Santoso S.E.', 'Budi', [], 'Santoso'];
+        yield 'Indonesian title' => ['Drs. Budi Santoso', 'Budi', [], 'Santoso'];
+        yield 'ordinal suffix' => ['John Smith 3rd', 'John', [], 'Smith'];
+        yield 'particle with a dot' => ['Mary St. John', 'Mary', [], 'St. John'];
+        yield 'Dutch van \'t' => ['Jan van \'t Hof', 'Jan', [], 'van \'t Hof'];
+        yield 'German von und zu' => ['Karl von und zu Guttenberg', 'Karl', [], 'von und zu Guttenberg'];
+        yield 'Arabic Abd in Arabic script' => ['عبد الله محمد', 'عبد الله', [], 'محمد'];
+        yield 'Arabic Abu in Arabic script' => ['أبو بكر الصديق', 'أبو بكر', [], 'الصديق'];
+        yield 'Azerbaijani patronymic' => ['İlham Heydər oğlu Əliyev', 'İlham', [], 'Əliyev'];
+        yield 'Taiwanese middle dot' => ['約翰‧史密斯', '約翰', [], '史密斯'];
+    }
+
+    /**
+     * @param list<string> $middle
+     */
+    #[DataProvider('edgeCases')]
+    public function testEdgeCases(string $input, string $given, array $middle, ?string $family): void
+    {
+        $name = $this->parser->parse($input);
+
+        $this->assertSame([$given, $middle, $family], [$name->given, $name->middle, $name->family]);
     }
 }

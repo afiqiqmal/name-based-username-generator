@@ -48,11 +48,16 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions.
 | `Jason Tan Wei Ming` | `jasontan` | English name in front of a Chinese name |
 | `Ludwig van Beethoven` | `ludwigvanbeethoven` | Particles stay with the family name (`van`, `de la`, `dos`, `von`, `al`…) |
 | `Smith, John` | `johnsmith` | "Family, Given" is reordered |
+| `Иванов Иван Иванович` | `ivanivanov` | Russian and Ukrainian forms with the patronymic last |
+| `Mohammed bin Salman Al Saud` | `mohammedsalman` | Father's name without the grandfather's or tribe name |
+| `Wang Bin` | `binwang` | "Bin" as a Chinese given name, not "son of" |
+| `นายสมชาย ใจดี` | `smchaycidi` | Thai titles (นาย, นาง, นางสาว), with or without a space |
+| `Budi Santoso, S.H., M.H.` | `budisantoso` | Degrees and post-nominals, including Indonesian ones |
 | `Robert "Bob" Smith` | `robertsmith` | Nicknames in quotes or brackets are dropped |
 | `Siobhán O'Brien` | `siobhanobrien` | Accents and apostrophes |
 | `欧阳娜娜` | `nanaouyang` | Chinese surname split, including compound surnames |
 | `김민준` | `minjunkim` | Korean surname split, customary spelling (Kim, Lee, Park) |
-| `やまだ たろう` | `tarouyamada` | Japanese, family name first |
+| `やまだ たろう` | `taroyamada` | Japanese, family name first, long vowels shortened |
 | `Nguyễn Văn An` | `annguyen` | Vietnamese detected as family name first |
 | `阿诺德·施瓦辛格` | `anuodeshiwaxinge` | Foreign names written with `·` stay given name first |
 | `Анна Иванова` | `annaivanova` | Cyrillic, Greek, Georgian, Armenian… via ICU |

@@ -256,4 +256,12 @@ final class UsernameGeneratorTest extends TestCase
         $this->assertSame('Ahmad Hakim', UsernameGenerator::nameFromEmail('ahmad_hakim92@example.my'));
         $this->assertSame('johnsmith', UsernameGenerator::make()->generate(UsernameGenerator::nameFromEmail('John-Smith@example.com')));
     }
+
+    public function testLatinLettersIcuLeavesOut(): void
+    {
+        $generator = UsernameGenerator::make()->separator('.');
+
+        $this->assertSame('ilham.aliyev', $generator->generate('İlham Heydər oğlu Əliyev'));
+        $this->assertSame('kofi.mensa', $generator->generate('Kɔfi Mɛnsa'));
+    }
 }

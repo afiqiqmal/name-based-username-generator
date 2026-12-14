@@ -107,6 +107,11 @@ final class Romanizer
         'փ' => 'p', 'ք' => 'k', 'օ' => 'o', 'ֆ' => 'f',
     ];
 
+    /** Latin letters ICU's Latin-ASCII leaves out: Azerbaijani Əliyev is "aliyev", Akan Kɔfi "kofi". */
+    private const LATIN_EXTRA = [
+        'ə' => 'a', 'Ə' => 'A', 'ǝ' => 'e', 'Ǝ' => 'E', 'ɔ' => 'o', 'Ɔ' => 'O', 'ɣ' => 'g', 'Ɣ' => 'G', 'ʒ' => 'z', 'Ʒ' => 'Z',
+    ];
+
     /** @var array<string, string>|null */
     private static ?array $commonNames = null;
 
@@ -157,7 +162,7 @@ final class Romanizer
             default => self::INDIC_RULES,
         };
 
-        $latin = self::transliterator(':: Any-Latin; '.$rules.' :: Latin-ASCII; :: Lower;')->transliterate($word);
+        $latin = self::transliterator(':: Any-Latin; '.$rules.' :: Latin-ASCII; :: Lower;')->transliterate(strtr($word, self::LATIN_EXTRA));
 
         $latin = $this->latinOnly($latin === false ? '' : $latin);
 
