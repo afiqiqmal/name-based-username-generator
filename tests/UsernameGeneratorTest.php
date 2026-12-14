@@ -87,6 +87,73 @@ final class UsernameGeneratorTest extends TestCase
         $this->assertSame(['john.smith', 'j.smith', 'john.s'], $generator->suggest('John Smith', 3));
     }
 
+    /**
+     * @return iterable<string, array{array{given?: ?string, family?: ?string}, string}>
+     */
+    public static function nameParts(): iterable
+    {
+        yield 'given and family' => [['given' => 'Ahmad Hakim', 'family' => 'Ismail'], 'ahmad.ismail'];
+        yield 'father\'s name' => [['given' => 'Ahmad Hakim', 'family' => 'bin Ismail'], 'ahmad.hakim'];
+        yield 'connector only' => [['given' => 'Siti Aminah', 'family' => 'binti'], 'siti.aminah'];
+        yield 'a/l' => [['given' => 'Muthu', 'family' => 'a/l Raman'], 'muthu.raman'];
+        yield 'Chinese in Latin letters' => [['given' => 'Wei Ming', 'family' => 'Tan'], 'weiming.tan'];
+        yield 'Vietnamese' => [['given' => 'Văn An', 'family' => 'Nguyễn'], 'an.nguyen'];
+        yield 'Chinese' => [['given' => '小明', 'family' => '王'], 'xiaoming.wang'];
+        yield 'Korean' => [['given' => '민준', 'family' => '김'], 'minjun.kim'];
+        yield 'Japanese kana' => [['given' => 'たろう', 'family' => 'やまだ'], 'taro.yamada'];
+        yield 'Hungarian' => [['given' => 'László', 'family' => 'Nagy'], 'laszlo.nagy'];
+        yield 'surname as given name' => [['given' => 'Lee', 'family' => 'Kim'], 'lee.kim'];
+        yield 'Spanish double surname' => [['given' => 'Ana', 'family' => 'García López'], 'ana.garcialopez'];
+        yield 'particle' => [['given' => 'Ludwig', 'family' => 'van Beethoven'], 'ludwig.vanbeethoven'];
+        yield 'title and degree' => [['given' => 'Dr. John', 'family' => 'Smith, PhD'], 'john.smith'];
+        yield 'given name prefix' => [['given' => 'Abdul Rahman', 'family' => 'Yaacob'], 'abdulrahman.yaacob'];
+        yield 'no family name' => [['given' => 'Siti', 'family' => null], 'siti'];
+        yield 'family name only' => [['family' => 'Ismail'], 'ismail'];
+        yield 'both empty' => [['given' => ' ', 'family' => ''], 'user1'];
+    }
+
+    /**
+     * @param array{given?: ?string, family?: ?string} $name
+     */
+    #[DataProvider('nameParts')]
+    public function testNameParts(array $name, string $expected): void
+    {
+        $this->assertSame($expected, UsernameGenerator::make()->separator('.')->generate($name));
+    }
+
+    public function testNamePartsDoNotFollowNameOrder(): void
+    {
+        $generator = UsernameGenerator::make()->order(NameOrder::FamilyFirst);
+
+        $this->assertSame('laszlonagy', $generator->generate(['given' => 'László', 'family' => 'Nagy']));
+        $this->assertSame(['johnsmith', 'jsmith'], $generator->suggest(['given' => 'John', 'family' => 'Smith'], 2));
+        $this->assertSame('Smith', $generator->parse(['given' => 'John', 'family' => 'Smith'])->family);
+    }
+
+    public function testUnknownNamePartIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unknown name part "first"; the parts are "given" and "family".');
+
+        UsernameGenerator::make()->generate(['first' => 'John']);
+    }
+
+    public function testNonStringNamePartIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Name part "given" must be a string or null; got int.');
+
+        UsernameGenerator::make()->generate(['given' => 5]);
+    }
+
+    public function testUnavailableNamePartsAreNamedInTheMessage(): void
+    {
+        $this->expectException(UsernameUnavailableException::class);
+        $this->expectExceptionMessage('No available username found for "John Smith" after 3 attempts.');
+
+        UsernameGenerator::make()->maxAttempts(3)->taken(fn (): bool => true)->generate(['given' => 'John', 'family' => 'Smith']);
+    }
+
     public function testInvalidSeparatorIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);

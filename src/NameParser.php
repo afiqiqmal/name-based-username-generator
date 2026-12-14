@@ -150,6 +150,59 @@ final class NameParser
             : $this->parseGivenFirst($tokens);
     }
 
+    /**
+     * A name whose parts come from separate given-name and family-name fields: which part is the
+     * family name is not guessed. Titles and degrees are still removed, a family name written
+     * "bin Ismail" is a father's name, and a Chinese, Korean, Japanese or Vietnamese given name
+     * keeps all its syllables ("Wei Ming" with "Tan" is weiming.tan).
+     */
+    public function parseParts(string $given, string $family): ParsedName
+    {
+        $given = $this->partTokens($given);
+        $family = $this->partTokens($family);
+
+        if ($given === []) {
+            return new ParsedName(implode(' ', $family));
+        }
+
+        // "bin Ismail", "a/l Muthu" in the family-name field.
+        if ($family !== [] && $this->isConnector($family[0])) {
+            $father = $this->fatherName(array_slice($family, 1));
+            [$first, $middle] = $this->takeGiven($given);
+
+            return $father === []
+                ? new ParsedName($first, $middle)
+                : new ParsedName($first, $middle, implode(' ', $father), patronymic: true);
+        }
+
+        if ($family !== []) {
+            $tokens = [implode(' ', $family), ...$given];
+
+            if (preg_match('/^[\p{Han}\p{Hangul}\p{Hiragana}\p{Katakana}ー ]+$/u', implode(' ', $given)) === 1) {
+                return $this->parseFamilyFirst($tokens);
+            }
+
+            $romanized = count($family) === 1 ? $this->parseRomanizedEastAsian($tokens) : null;
+            if ($romanized !== null && $romanized->order === NameOrder::FamilyFirst) {
+                return $romanized;
+            }
+        }
+
+        [$first, $middle] = $this->takeGiven($given);
+
+        return new ParsedName($first, $middle, $family === [] ? null : implode(' ', $family));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function partTokens(string $part): array
+    {
+        $part = (string) preg_replace('/\s*[·・•‧･,]\s*/u', ' ', $this->clean($part));
+
+        return $this->stripTrailingConnectors($this->stripSuffixes($this->stripTitles($this->tokenize($part)), keep: 1));
+    }
+
     private function clean(string $name): string
     {
         $name = Normalizer::normalize($name, Normalizer::FORM_C) ?: $name;
@@ -260,10 +313,10 @@ final class NameParser
      * @param list<string> $tokens
      * @return list<string>
      */
-    private function stripSuffixes(array $tokens): array
+    private function stripSuffixes(array $tokens, int $keep = 2): array
     {
-        // "John Smith Jr" becomes "John Smith"; a name is never cut below two words.
-        while (count($tokens) > 2 && in_array($this->key(end($tokens)), self::SUFFIXES, true)) {
+        // "John Smith Jr" becomes "John Smith"; a name is never cut below two words (one for a part).
+        while (count($tokens) > $keep && in_array($this->key(end($tokens)), self::SUFFIXES, true)) {
             array_pop($tokens);
         }
 

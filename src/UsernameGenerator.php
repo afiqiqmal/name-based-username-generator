@@ -242,9 +242,15 @@ final class UsernameGenerator
         return $this->with('takenIn', $takenIn(...));
     }
 
-    public function parse(string $name): ParsedName
+    /**
+     * @param string|array{given?: ?string, family?: ?string} $name a full name, or its parts from
+     *     separate form fields: then which part is the family name is not guessed
+     */
+    public function parse(string|array $name): ParsedName
     {
-        $parsed = $this->parser->parse($name, $this->order);
+        $parsed = is_array($name)
+            ? $this->parser->parseParts(...self::parts($name))
+            : $this->parser->parse($name, $this->order);
 
         return $this->skipNamePrefixes ? $this->withoutPrefixes($parsed) : $parsed;
     }
@@ -252,23 +258,28 @@ final class UsernameGenerator
     /**
      * The first available username for the name.
      *
+     * @param string|array{given?: ?string, family?: ?string} $name
      * @throws UsernameUnavailableException when every candidate within the attempt limit is taken
      */
-    public function generate(string $name): string
+    public function generate(string|array $name): string
     {
         foreach ($this->available($name) as $username) {
             return $username;
         }
 
-        throw UsernameUnavailableException::for($name, $this->maxAttempts);
+        throw UsernameUnavailableException::for(
+            is_array($name) ? trim(implode(' ', self::parts($name))) : $name,
+            $this->maxAttempts,
+        );
     }
 
     /**
      * Up to $count available usernames for the name, best first.
      *
+     * @param string|array{given?: ?string, family?: ?string} $name
      * @return list<string>
      */
-    public function suggest(string $name, int $count = 5): array
+    public function suggest(string|array $name, int $count = 5): array
     {
         if ($count < 1) {
             throw new InvalidArgumentException(sprintf('Count must be at least 1; got %d.', $count));
@@ -286,9 +297,27 @@ final class UsernameGenerator
     }
 
     /**
+     * @param array<mixed> $name
+     * @return array{string, string}
+     */
+    private static function parts(array $name): array
+    {
+        foreach ($name as $key => $value) {
+            if ($key !== 'given' && $key !== 'family') {
+                throw new InvalidArgumentException(sprintf('Unknown name part "%s"; the parts are "given" and "family".', $key));
+            }
+            if ($value !== null && !is_string($value)) {
+                throw new InvalidArgumentException(sprintf('Name part "%s" must be a string or null; got %s.', $key, get_debug_type($value)));
+            }
+        }
+
+        return [$name['given'] ?? '', $name['family'] ?? ''];
+    }
+
+    /**
      * @return Generator<int, string>
      */
-    private function available(string $name): Generator
+    private function available(string|array $name): Generator
     {
         $attempts = 0;
         $batch = [];
@@ -338,7 +367,7 @@ final class UsernameGenerator
      *
      * @return Generator<int, string>
      */
-    private function candidates(string $name): Generator
+    private function candidates(string|array $name): Generator
     {
         $parsed = $this->parse($name);
         $values = $this->values($parsed);

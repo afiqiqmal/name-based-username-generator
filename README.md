@@ -35,7 +35,7 @@ $generator->separator('.')->suggest('Ahmad Hakim bin Ismail', 3);
 composer require afiqiqmal/name-based-username-generator
 ```
 
-Requires PHP 8.2+ with the `intl` and `mbstring` extensions.
+Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included in most PHP builds, Laravel Forge, Laravel Herd and Docker's official PHP images (`docker-php-ext-install intl`), but some shared hosts leave it out: check with `php -m | grep intl`. For a host without it, the [Rust version](https://github.com/afiqiqmal/name-based-username-generator-rs) needs no system library.
 
 ## What it understands
 
@@ -412,6 +412,26 @@ $user = retry(3, fn () => User::create([
 ]));
 ```
 
+## Separate name fields
+
+When your form asks for the given name and the family name separately, pass both. Which part is the family name is then not guessed:
+
+```php
+$generator->generate(['given' => 'Ahmad Hakim', 'family' => 'Ismail']);       // ahmadismail
+$generator->generate(['given' => 'Ahmad Hakim', 'family' => 'bin Ismail']);   // ahmadhakim
+$generator->generate(['given' => 'Wei Ming', 'family' => 'Tan']);             // weimingtan
+$generator->generate(['given' => 'László', 'family' => 'Nagy']);              // laszlonagy
+$generator->generate(['given' => 'Lee', 'family' => 'Kim']);                  // leekim
+$generator->generate(['given' => 'Dr. John', 'family' => 'Smith, PhD']);      // johnsmith
+
+$generator->generate([
+    'given' => $request->input('first_name'),
+    'family' => $request->input('last_name'),  // may be empty or null
+]);
+```
+
+`suggest()` and `parse()` take the same array. Titles and degrees are still removed, a family name starting with `bin`, `binti` or `a/l` is a father's name, and a Chinese, Korean, Japanese or Vietnamese given name keeps all its syllables. Any other key than `given` and `family` throws an `InvalidArgumentException`.
+
 ## From an email address
 
 ```php
@@ -464,7 +484,7 @@ A pattern is skipped when a placeholder it uses is empty (for example `{last}` f
 - Vietnamese, recognised by its letters (`Nguyễn`) or a Vietnamese surname followed by syllables (`Nguyen Van An`).
 - Chinese and Korean in Latin letters: a known surname followed only by single syllables (`Tan Wei Ming`, `Lee Kuan Yew`, `Kim Min-jun`, `Wong Kar-Wai`). `Lee Smith` and `Kim Kardashian` stay given name first, because Smith and Kardashian aren't syllables.
 
-Everything else is given name first. Hungarian `Nagy János` can't be told apart from a Western name: pass `NameOrder::FamilyFirst` when you know.
+Everything else is given name first. Hungarian `Nagy János` can't be told apart from a Western name: pass `NameOrder::FamilyFirst` when you know, or [the parts separately](#separate-name-fields).
 
 ### Parsing only
 
@@ -485,7 +505,7 @@ $name->patronymic;  // true
 - **Khmer, Lao, Sinhala, Tibetan, Javanese, Cherokee, Inuktitut, Yi and Tifinagh** can't be transliterated by ICU, so the fallback (`user1`, `user2`…) is used. Ask for an email address or a name in Latin letters instead.
 - **Ukrainian** is recognised by the letters і, ї, є and ґ. A word without them (`Дмитро`) is romanized as Russian (`dmitro`, not `dmytro`).
 - **Mongolian** follows Russian spelling for shared letters (`Энхжаргал` → `enkhzhargal`, not `enkhjargal`).
-- **Spanish double surnames** (`García Márquez`) can't be told apart from a middle name plus surname: the last word is used as the family name.
+- **Spanish double surnames** (`García Márquez`) can't be told apart from a middle name plus surname: the last word is used as the family name. Pass [the parts separately](#separate-name-fields) to keep both.
 
 ## Similar packages
 
