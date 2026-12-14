@@ -493,6 +493,15 @@ final class NameParser
     {
         $length = mb_strlen($token);
 
+        // "山田太郎", "佐藤健": a known Japanese surname, followed by a known given name or at least two characters.
+        foreach ([3, 2] as $surnameLength) {
+            $surname = mb_substr($token, 0, $surnameLength);
+            $given = mb_substr($token, $surnameLength);
+            if ($given !== '' && isset(Japanese::SURNAMES[$surname]) && (isset(Japanese::GIVEN[$given]) || mb_strlen($given) >= 2)) {
+                return new ParsedName($given, family: $surname, order: NameOrder::FamilyFirst);
+            }
+        }
+
         if ($length < 2 || $length > 4 || preg_match('/^(\p{Han}+|\p{Hangul}+)$/u', $token) !== 1) {
             return new ParsedName($token, order: NameOrder::FamilyFirst);
         }

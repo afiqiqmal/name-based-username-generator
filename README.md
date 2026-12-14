@@ -51,13 +51,14 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 | `Иванов Иван Иванович` | `ivanivanov` | Russian and Ukrainian forms with the patronymic last |
 | `Mohammed bin Salman Al Saud` | `mohammedsalman` | Father's name without the grandfather's or tribe name |
 | `Wang Bin` | `binwang` | "Bin" as a Chinese given name, not "son of" |
-| `นายสมชาย ใจดี` | `smchaycidi` | Thai titles (นาย, นาง, นางสาว), with or without a space |
+| `นายสมชาย ใจดี` | `somchaichaidi` | Thai in the official RTGS spelling; titles (นาย, นาง, นางสาว) with or without a space |
 | `Budi Santoso, S.H., M.H.` | `budisantoso` | Degrees and post-nominals, including Indonesian ones |
 | `Robert "Bob" Smith` | `robertsmith` | Nicknames in quotes or brackets are dropped |
 | `Siobhán O'Brien` | `siobhanobrien` | Accents and apostrophes |
 | `欧阳娜娜` | `nanaouyang` | Chinese surname split, including compound surnames |
 | `김민준` | `minjunkim` | Korean surname split, customary spelling (Kim, Lee, Park) |
 | `やまだ たろう` | `taroyamada` | Japanese, family name first, long vowels shortened |
+| `山田太郎` | `taroyamada` | Common Japanese surnames and given names in kanji |
 | `Nguyễn Văn An` | `annguyen` | Vietnamese detected as family name first |
 | `阿诺德·施瓦辛格` | `anuodeshiwaxinge` | Foreign names written with `·` stay given name first |
 | `Анна Иванова` | `annaivanova` | Cyrillic, Greek, Georgian, Armenian… via ICU |
@@ -66,7 +67,7 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 
 ## Examples
 
-200 names from 70 cultures and scripts, all produced by this package with default settings unless the culture column says otherwise. Click a region to expand.
+204 names from 72 cultures and scripts, all produced by this package with default settings unless the culture column says otherwise. Click a region to expand.
 
 <details>
 <summary><b>Europe and the Americas</b> (69 names)</summary>
@@ -218,7 +219,7 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 </details>
 
 <details>
-<summary><b>East Asia</b> (33 names)</summary>
+<summary><b>East Asia</b> (35 names)</summary>
 
 | Culture | Name | `generate()` | `->separator('.')` |
 |---|---|---|---|
@@ -249,6 +250,8 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 | Japanese (kana) | さとう たろう | `tarosato` | `taro.sato` |
 | Japanese (kana) | わたなべ さくら | `sakurawatanabe` | `sakura.watanabe` |
 | Japanese (kana) | こばやし あおい | `aoikobayashi` | `aoi.kobayashi` |
+| Japanese (kanji) | 佐藤 花子 | `hanakosato` | `hanako.sato` |
+| Japanese (kanji) | 長谷川一郎 | `ichirohasegawa` | `ichiro.hasegawa` |
 | Japanese (katakana) | サトウ タロウ | `tarosato` | `taro.sato` |
 | Japanese (katakana) | ワタナベ サクラ | `sakurawatanabe` | `sakura.watanabe` |
 | Japanese (katakana) | コバヤシ アオイ | `aoikobayashi` | `aoi.kobayashi` |
@@ -259,7 +262,7 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 </details>
 
 <details>
-<summary><b>Southeast Asia and Malaysia</b> (42 names)</summary>
+<summary><b>Southeast Asia and Malaysia</b> (44 names)</summary>
 
 | Culture | Name | `generate()` | `->separator('.')` |
 |---|---|---|---|
@@ -272,6 +275,8 @@ Requires PHP 8.2+ with the `intl` and `mbstring` extensions. `intl` is included 
 | Vietnamese (no accents) | Nguyen Van An | `annguyen` | `an.nguyen` |
 | Vietnamese (no accents) | Hoang Van Dung | `dunghoang` | `dung.hoang` |
 | Vietnamese (no accents) | Vo Van Phuc | `phucvo` | `phuc.vo` |
+| Thai | สมชาย ใจดี | `somchaichaidi` | `somchai.chaidi` |
+| Thai | ยิ่งลักษณ์ ชินวัตร | `yinglakchinwat` | `yinglak.chinwat` |
 | Thai (Latin letters) | Somchai Jaidee | `somchaijaidee` | `somchai.jaidee` |
 | Thai (Latin letters) | Siriporn Chaiyaporn | `siripornchaiyaporn` | `siriporn.chaiyaporn` |
 | Thai (Latin letters) | Nattaya Sukhum | `nattayasukhum` | `nattaya.sukhum` |
@@ -432,6 +437,60 @@ $generator->generate([
 
 `suggest()` and `parse()` take the same array. Titles and degrees are still removed, a family name starting with `bin`, `binti` or `a/l` is a father's name, and a Chinese, Korean, Japanese or Vietnamese given name keeps all its syllables. Any other key than `given` and `family` throws an `InvalidArgumentException`.
 
+## Checking a username someone typed
+
+When people may choose their own username, `check()` applies the same rules as generated ones and suggests free ones when theirs can't be used:
+
+```php
+$check = $generator->separator('.')->check($request->input('username'), $request->input('name'));
+
+$check->username;     // 'ahmad.hakim': trimmed and lowercase, as it would be saved
+$check->available;    // false
+$check->problems;     // ['"ahmad.hakim" is already taken.']
+$check->suggestions;  // ['ahmad.hakim1', 'ahmad.hakim2', 'ahmad.hakim3', 'ahmad.hakim4', 'ahmad.hakim5']
+```
+
+| Typed | Problem |
+|---|---|
+| `ahmad hakim` | Use only letters a-z, digits, ".", "_" and "-"; remove spaces. |
+| `ab` | Use at least 3 characters; this has 2. |
+| `ahmad.hakim.the.great.one` | Use at most 20 characters; this has 25. |
+| `.ahmad..` | Start and end with a letter or digit. Don't put ".", "_" or "-" next to each other. |
+| `admin` | "admin" is reserved. |
+
+Every problem is listed, so a form can show them all at once. Suggestions start with the typed username cleaned up (`ahmad hakim` → `ahmadhakim`) and with numbers added, then come from the name when you pass one. The length, reserved words and `taken` callbacks are the generator's. Letters, digits, `.`, `_` and `-` are allowed whatever the separator.
+
+## Email addresses
+
+```php
+$generator->separator('.')->email('Ahmad Hakim bin Ismail', 'example.com');  // ahmad.hakim@example.com
+$generator->separator('.')->suggestEmails('Tan Wei Ming', 'example.com', 3);
+// ['weiming.tan@example.com', 'w.tan@example.com', 'weiming.t@example.com']
+```
+
+The `taken` and `takenIn` callbacks receive whole addresses, so they can query the email column directly:
+
+```php
+$generator->takenIn(fn (array $addresses) => User::whereIn('email', $addresses)->pluck('email')->all())
+    ->email($name, 'example.com');
+```
+
+## Display names and initials
+
+The name a person goes by, for a profile or a greeting, and initials for an avatar:
+
+| Name | `displayName()` | `initials()` |
+|---|---|---|
+| Muhammad Amirul Hakim bin Zulkifli | Amirul Hakim | AH |
+| DR. JOHN QUINCY SMITH | John Smith | JS |
+| ludwig van beethoven | Ludwig van Beethoven | LV |
+| Tan Wei Ming | Tan Wei Ming | TW |
+| 山田 太郎 | 山田太郎 | YT |
+| 김민준 | 김민준 | KM |
+| Иванов Иван Иванович | Иван Иванов | II |
+
+Titles, middle names, the father's name and prefixes such as Muhammad and Mohd are left out (a name that is only a prefix and one more word, like Muhammad Ali, is kept whole). The name stays in its own script, family name first where it is written that way. Words in all capitals or all lowercase are capitalized; mixed case such as `McDonald` is kept. `initials($name, 3)` gives up to three letters (`JQS`).
+
 ## From an email address
 
 ```php
@@ -499,9 +558,10 @@ $name->patronymic;  // true
 
 ## Limitations
 
-- **Japanese kanji** are read with Chinese pronunciations (`山田` → `shantian`). Kana are correct. Write Japanese names in kana, or with a space between family and given name.
+- **Japanese kanji**: about 200 common surnames and 180 given names have their Japanese reading (`山田太郎` → `taroyamada`). Other kanji are read with Chinese pronunciations (`西園寺` → `xiyuansi`), and a given name is read as Japanese only after one of those surnames. Kana are always correct.
 - **Arabic, Urdu and Hebrew** are written without most vowels. About 150 common names are spelt properly; others come out as consonants (`mhmd`-style).
-- **Thai, Tamil, Telugu, Gujarati, Malayalam, Amharic and Burmese** follow ICU's letter-by-letter transliteration, which can differ from the spelling people use in English (`สมชาย` → `smchay`, not `somchai`). The usernames are always valid, just not always the familiar spelling.
+- **Thai** follows the official RTGS spelling (`ใจดี` → `chaidi`), which can differ from the spelling a family uses in English (`Jaidee`). Thai doesn't write every vowel, so they are inferred; a few names come out differently from a dictionary (`ธนพล` → `thonphon`, not `thanaphon`).
+- **Tamil, Telugu, Gujarati, Malayalam, Amharic and Burmese** follow ICU's letter-by-letter transliteration, which can differ from the spelling people use in English. The usernames are always valid, just not always the familiar spelling.
 - **Khmer, Lao, Sinhala, Tibetan, Javanese, Cherokee, Inuktitut, Yi and Tifinagh** can't be transliterated by ICU, so the fallback (`user1`, `user2`…) is used. Ask for an email address or a name in Latin letters instead.
 - **Ukrainian** is recognised by the letters і, ї, є and ґ. A word without them (`Дмитро`) is romanized as Russian (`dmitro`, not `dmytro`).
 - **Mongolian** follows Russian spelling for shared letters (`Энхжаргал` → `enkhzhargal`, not `enkhjargal`).
@@ -513,7 +573,7 @@ $name->patronymic;  // true
 
 ## Testing
 
-The tests check 6,610 names from 65 cultures exactly (every given name combined with every family name, at least 100 per culture, in `tests/Fixtures/world-names.php`), and 1,200 more in 12 other scripts for valid output (`tests/Fixtures/other-scripts.php`).
+The tests check 6,910 names from 68 cultures exactly (every given name combined with every family name, at least 100 per culture, in `tests/Fixtures/world-names.php`), and 1,100 more in 11 other scripts for valid output (`tests/Fixtures/other-scripts.php`).
 
 ```bash
 composer test

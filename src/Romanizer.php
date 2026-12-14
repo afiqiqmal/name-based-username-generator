@@ -131,7 +131,17 @@ final class Romanizer
 
     public function romanizeFamily(string $family): string
     {
-        return self::KOREAN_SURNAMES[$family] ?? $this->romanize($family);
+        return self::KOREAN_SURNAMES[$family] ?? Japanese::SURNAMES[$family] ?? $this->romanize($family);
+    }
+
+    /** A given name, read as Japanese after a Japanese surname in kanji. */
+    public function romanizeGiven(string $given, ?string $family): string
+    {
+        if ($family !== null && isset(Japanese::SURNAMES[$family], Japanese::GIVEN[$given])) {
+            return Japanese::GIVEN[$given];
+        }
+
+        return $this->romanize($given);
     }
 
     private function romanizeWord(string $word): string
@@ -153,6 +163,10 @@ final class Romanizer
 
         if (preg_match('/\p{Greek}/u', $word) === 1) {
             return $this->latinOnly(self::transliterator(':: Greek-Latin/UNGEGN; :: Latin-ASCII; :: Lower;')->transliterate($word) ?: '');
+        }
+
+        if (preg_match('/\p{Thai}/u', $word) === 1) {
+            return $this->latinOnly(Thai::romanize($word));
         }
 
         $indic = preg_match('/[\p{Devanagari}\p{Bengali}\p{Gurmukhi}\p{Gujarati}\p{Oriya}\p{Tamil}\p{Telugu}\p{Kannada}\p{Malayalam}]/u', $word) === 1;

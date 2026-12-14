@@ -154,6 +154,140 @@ final class UsernameGeneratorTest extends TestCase
         UsernameGenerator::make()->maxAttempts(3)->taken(fn (): bool => true)->generate(['given' => 'John', 'family' => 'Smith']);
     }
 
+    /**
+     * @return iterable<string, array{string|array{given?: ?string, family?: ?string}, string, string}>
+     */
+    public static function displayNames(): iterable
+    {
+        yield 'Malay' => ['Muhammad Amirul Hakim bin Zulkifli', 'Amirul Hakim', 'AH'];
+        yield 'capitals' => ['DR. JOHN QUINCY SMITH', 'John Smith', 'JS'];
+        yield 'lowercase with particle' => ['ludwig van beethoven', 'Ludwig van Beethoven', 'LV'];
+        yield 'apostrophe' => ["siobhán o'brien", "Siobhán O'Brien", 'SO'];
+        yield 'hyphen' => ['JEAN-PAUL SARTRE', 'Jean-Paul Sartre', 'JS'];
+        yield 'mixed case kept' => ['McDonald SMITH', 'McDonald Smith', 'MS'];
+        yield 'Chinese in Latin letters' => ['Tan Wei Ming', 'Tan Wei Ming', 'TW'];
+        yield 'Chinese' => ['王小明', '王小明', 'WX'];
+        yield 'Japanese' => ['山田 太郎', '山田太郎', 'YT'];
+        yield 'Korean' => ['김민준', '김민준', 'KM'];
+        yield 'Vietnamese' => ['Nguyễn Văn An', 'Nguyễn Văn An', 'NA'];
+        yield 'Russian' => ['Иванов Иван Иванович', 'Иван Иванов', 'II'];
+        yield 'Thai' => ['นายสมชาย ใจดี', 'สมชาย ใจดี', 'SC'];
+        yield 'Indian a/l' => ['Ravi a/l Muthu', 'Ravi', 'R'];
+        yield 'one name' => ['Madonna', 'Madonna', 'M'];
+        yield 'parts' => [['given' => 'AHMAD HAKIM', 'family' => 'bin ismail'], 'Ahmad Hakim', 'AH'];
+        yield 'empty' => ['', '', ''];
+    }
+
+    /**
+     * @param string|array{given?: ?string, family?: ?string} $name
+     */
+    #[DataProvider('displayNames')]
+    public function testDisplayNameAndInitials(string|array $name, string $display, string $initials): void
+    {
+        $generator = UsernameGenerator::make();
+
+        $this->assertSame($display, $generator->displayName($name));
+        $this->assertSame($initials, $generator->initials($name));
+    }
+
+    public function testInitialsLength(): void
+    {
+        $generator = UsernameGenerator::make();
+
+        $this->assertSame('J', $generator->initials('John Quincy Smith', 1));
+        $this->assertSame('JQS', $generator->initials('John Quincy Smith', 3));
+        $this->assertSame('AHF', $generator->initials('Ahmad Hakim Faris bin Ismail', 3));
+        $this->assertSame('AH', $generator->initials('Ahmad Hakim Faris bin Ismail', 2));
+    }
+
+    public function testInitialsLengthMustBePositive(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Initials length must be at least 1; got 0.');
+
+        UsernameGenerator::make()->initials('John Smith', 0);
+    }
+
+    public function testEmail(): void
+    {
+        $taken = ['ahmad.hakim@example.com', 'a.hakim@example.com'];
+        $generator = UsernameGenerator::make()->separator('.')->taken(fn (string $address): bool => in_array($address, $taken, true));
+
+        $this->assertSame('ahmad.h@example.com', $generator->email('Ahmad Hakim', ' @Example.COM'));
+        $this->assertSame(['ahmad.h@example.com', 'hakim.ahmad@example.com'], $generator->suggestEmails('Ahmad Hakim', 'example.com', 2));
+    }
+
+    public function testEmailWithBatchCheck(): void
+    {
+        $asked = [];
+        $generator = UsernameGenerator::make()->separator('.')->takenIn(function (array $addresses) use (&$asked): array {
+            $asked = $addresses;
+
+            return ['AHMAD.HAKIM@EXAMPLE.COM'];
+        });
+
+        $this->assertSame('a.hakim@example.com', $generator->email('Ahmad Hakim', 'example.com'));
+        $this->assertSame('ahmad.hakim@example.com', $asked[0]);
+    }
+
+    public function testInvalidEmailDomainIsRejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Email domain must look like "example.com"; got "not a domain".');
+
+        UsernameGenerator::make()->email('John Smith', 'not a domain');
+    }
+
+    /**
+     * @return iterable<string, array{string, string, bool, list<string>, list<string>}>
+     */
+    public static function checks(): iterable
+    {
+        yield 'available' => ['Free.Name', 'free.name', true, [], []];
+        yield 'taken' => ['Ahmad.Hakim', 'ahmad.hakim', false, ['"ahmad.hakim" is already taken.'], ['ahmad.hakim1', 'ahmad.hakim2', 'ahmad.hakim3']];
+        yield 'spaces' => ['ahmad hakim', 'ahmad hakim', false, ['Use only letters a-z, digits, ".", "_" and "-"; remove spaces.'], ['ahmadhakim2', 'ahmadhakim3', 'ahmadhakim4']];
+        yield 'accents and symbols' => ['Ahmád@x', 'ahmád@x', false, ['Use only letters a-z, digits, ".", "_" and "-"; remove "á", "@".'], ['ahmadx', 'ahmadx1', 'ahmadx2']];
+        yield 'too short' => ['ab', 'ab', false, ['Use at least 3 characters; this has 2.'], ['ab1', 'ab2', 'ab3']];
+        yield 'too long' => ['ahmad.hakim.the.great.one', 'ahmad.hakim.the.great.one', false, ['Use at most 20 characters; this has 25.'], ['ahmad.hakim.the.grea', 'ahmad.hakim.the.gre1', 'ahmad.hakim.the.gre2']];
+        yield 'separators' => ['.ahmad..', '.ahmad..', false, ['Start and end with a letter or digit.', 'Don\'t put ".", "_" or "-" next to each other.'], ['ahmad', 'ahmad1', 'ahmad2']];
+        yield 'reserved' => ['admin', 'admin', false, ['"admin" is reserved.'], ['admin1', 'admin2', 'admin3']];
+        yield 'empty' => ['', '', false, ['Use at least 3 characters; this has 0.'], ['a.hakim', 'ahmad.h', 'hakim.ahmad']];
+    }
+
+    /**
+     * @param list<string> $problems
+     * @param list<string> $suggestions
+     */
+    #[DataProvider('checks')]
+    public function testCheck(string $input, string $username, bool $available, array $problems, array $suggestions): void
+    {
+        $generator = UsernameGenerator::make()->separator('.')
+            ->taken(fn (string $u): bool => in_array($u, ['ahmad.hakim', 'ahmadhakim', 'ahmadhakim1'], true));
+
+        $check = $generator->check($input, 'Ahmad Hakim', 3);
+
+        $this->assertSame($username, $check->username);
+        $this->assertSame($available, $check->available);
+        $this->assertSame($problems, $check->problems);
+        $this->assertSame($suggestions, $check->suggestions);
+    }
+
+    public function testCheckSuggestsFromTheNameAfterNumbersOneToNine(): void
+    {
+        $generator = UsernameGenerator::make()->separator('.')
+            ->taken(fn (string $u): bool => preg_match('/^ahmad\\.hakim\\d?$/', $u) === 1);
+
+        $this->assertSame(['a.hakim', 'ahmad.h'], $generator->check('ahmad.hakim', 'Ahmad Hakim', 2)->suggestions);
+    }
+
+    public function testCheckWithoutNameOrSuggestions(): void
+    {
+        $generator = UsernameGenerator::make()->taken(fn (string $u): bool => $u === 'johnsmith');
+
+        $this->assertSame(['johnsmith1', 'johnsmith2'], $generator->check('johnsmith', suggestions: 2)->suggestions);
+        $this->assertSame([], $generator->check('johnsmith', 'John Smith', 0)->suggestions);
+    }
+
     public function testInvalidSeparatorIsRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);

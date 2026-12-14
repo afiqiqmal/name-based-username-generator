@@ -64,6 +64,12 @@ final class UsernameGenerator
 
     private const SEPARATORS = ['', '.', '_', '-'];
 
+    /** Particles written in lowercase inside a name: "Ludwig van Beethoven", "Maria da Silva". */
+    private const LOWERCASE_PARTICLES = [
+        'van', 'von', 'der', 'den', 'de', 'del', 'della', 'delle', 'dello', 'degli', 'dei', 'di', 'da', 'das', 'do',
+        'dos', 'du', 'des', 'la', 'le', 'lo', 'las', 'los', 'ter', 'ten', 'te', 'zu', 'zum', 'zur', 'und', 'y', 'e', "'t", '’t',
+    ];
+
     /** How many candidates one batch availability check receives. */
     private const BATCH_SIZE = 10;
 
@@ -243,6 +249,138 @@ final class UsernameGenerator
     }
 
     /**
+     * The name a person goes by, for a profile or a greeting, in its own script: titles, middle
+     * names, the father's name and prefixes such as Muhammad are left out, and words written all
+     * in capitals or all in lowercase are capitalized.
+     *
+     * "Muhammad Amirul Hakim bin Zulkifli" is "Amirul Hakim", "DR. JOHN QUINCY SMITH" "John Smith",
+     * "Tan Wei Ming" stays "Tan Wei Ming" and "王小明" "王小明".
+     *
+     * @param string|array{given?: ?string, family?: ?string} $name
+     */
+    public function displayName(string|array $name): string
+    {
+        $parsed = $this->withoutPrefixes($this->parse($name));
+        $parts = $this->displayParts($parsed);
+        $compact = count($parts) === 2 && preg_match('/^[\p{Han}\p{Hangul}]+$/u', implode('', array_column($parts, 0))) === 1;
+
+        $words = [];
+        foreach ($parts as [$text]) {
+            foreach (explode(' ', $text) as $word) {
+                $words[] = $this->capitalize($word, $words === []);
+            }
+        }
+
+        return implode($compact ? '' : ' ', $words);
+    }
+
+    /**
+     * Initials in Latin capitals, for an avatar: "Amirul Hakim bin Zulkifli" is "AH", "John Quincy
+     * Smith" "JS" ("JQS" with a length of 3), "Tan Wei Ming" "TW", "김민준" "KM".
+     *
+     * @param string|array{given?: ?string, family?: ?string} $name
+     */
+    public function initials(string|array $name, int $length = 2): string
+    {
+        if ($length < 1) {
+            throw new InvalidArgumentException(sprintf('Initials length must be at least 1; got %d.', $length));
+        }
+
+        $parsed = $this->withoutPrefixes($this->parse($name));
+        $parts = match (true) {
+            $parsed->given === '' => [],
+            $parsed->patronymic || $parsed->family === null => [[$parsed->given, 'given'], ...array_map(fn (string $m): array => [$m, 'middle'], $parsed->middle)],
+            default => $this->displayParts($parsed, withMiddle: true),
+        };
+
+        $letters = [];
+        foreach ($parts as [$text, $role]) {
+            $latin = match ($role) {
+                'family' => $this->romanizer->romanizeFamily($text),
+                'given' => $this->romanizer->romanizeGiven($text, $parsed->family),
+                default => $this->romanizer->romanize($text),
+            };
+            if ($latin !== '') {
+                $letters[] = strtoupper($latin[0]);
+            }
+        }
+
+        if (count($letters) > $length) {
+            // Own given names in order; otherwise the first and the last part, as in "JS".
+            $letters = $parsed->patronymic || $parsed->family === null || $length === 1
+                ? array_slice($letters, 0, $length)
+                : [...array_slice($letters, 0, $length - 1), end($letters)];
+        }
+
+        return implode('', $letters);
+    }
+
+    /**
+     * An available email address for the name at the domain, such as "ahmad.hakim@example.com".
+     * The taken and takenIn callbacks are given whole addresses.
+     *
+     * @param string|array{given?: ?string, family?: ?string} $name
+     * @throws UsernameUnavailableException when every address within the attempt limit is taken
+     */
+    public function email(string|array $name, string $domain): string
+    {
+        $domain = self::emailDomain($domain);
+
+        return $this->forEmail($domain)->generate($name).'@'.$domain;
+    }
+
+    /**
+     * Up to $count available email addresses for the name at the domain, best first.
+     *
+     * @param string|array{given?: ?string, family?: ?string} $name
+     * @return list<string>
+     */
+    public function suggestEmails(string|array $name, string $domain, int $count = 5): array
+    {
+        $domain = self::emailDomain($domain);
+
+        return array_map(
+            static fn (string $local): string => $local.'@'.$domain,
+            $this->forEmail($domain)->suggest($name, $count),
+        );
+    }
+
+    /**
+     * Checks a username someone typed against the rules generated usernames follow: the length,
+     * reserved words, letters a-z, digits and ".", "_", "-" (not at either end, not two together),
+     * and the taken callbacks. When it can't be used, suggests available ones like it, then ones
+     * from the name.
+     *
+     * @param string|array{given?: ?string, family?: ?string}|null $name
+     */
+    public function check(string $username, string|array|null $name = null, int $suggestions = 5): UsernameCheck
+    {
+        if ($suggestions < 0) {
+            throw new InvalidArgumentException(sprintf('Suggestions must be 0 or more; got %d.', $suggestions));
+        }
+
+        $username = mb_strtolower(trim($username));
+        $problems = $this->problems($username);
+        $available = $problems === [] && iterator_to_array($this->free([$username]), false) !== [];
+
+        if ($problems === [] && !$available) {
+            $problems[] = sprintf('"%s" is already taken.', $username);
+        }
+
+        $list = [];
+        if (!$available && $suggestions > 0) {
+            foreach ($this->available($this->similar($username, $name)) as $candidate) {
+                $list[] = $candidate;
+                if (count($list) === $suggestions) {
+                    break;
+                }
+            }
+        }
+
+        return new UsernameCheck($username, $available, $problems, $list);
+    }
+
+    /**
      * @param string|array{given?: ?string, family?: ?string} $name a full name, or its parts from
      *     separate form fields: then which part is the family name is not guessed
      */
@@ -263,7 +401,7 @@ final class UsernameGenerator
      */
     public function generate(string|array $name): string
     {
-        foreach ($this->available($name) as $username) {
+        foreach ($this->available($this->candidates($name)) as $username) {
             return $username;
         }
 
@@ -286,7 +424,7 @@ final class UsernameGenerator
         }
 
         $suggestions = [];
-        foreach ($this->available($name) as $username) {
+        foreach ($this->available($this->candidates($name)) as $username) {
             $suggestions[] = $username;
             if (count($suggestions) === $count) {
                 break;
@@ -315,15 +453,16 @@ final class UsernameGenerator
     }
 
     /**
+     * @param iterable<string> $candidates
      * @return Generator<int, string>
      */
-    private function available(string|array $name): Generator
+    private function available(iterable $candidates): Generator
     {
         $attempts = 0;
         $batch = [];
         $size = $this->takenIn === null ? 1 : self::BATCH_SIZE;
 
-        foreach ($this->candidates($name) as $candidate) {
+        foreach ($candidates as $candidate) {
             if (++$attempts > $this->maxAttempts) {
                 break;
             }
@@ -393,8 +532,27 @@ final class UsernameGenerator
             yield $base;
         }
 
-        $base ??= $this->fallback;
+        yield from $this->numberedCandidates($base ?? $this->fallback, $seen);
+    }
 
+    /**
+     * The base with 1 to 9 added, then random numbers.
+     *
+     * @param array<string, true> $seen candidates already given, updated
+     * @return Generator<int, string>
+     */
+    private function numberedCandidates(string $base, array &$seen): Generator
+    {
+        yield from $this->sequentialCandidates($base, $seen);
+        yield from $this->randomCandidates($base, $seen);
+    }
+
+    /**
+     * @param array<string, true> $seen
+     * @return Generator<int, string>
+     */
+    private function sequentialCandidates(string $base, array &$seen): Generator
+    {
         for ($n = 1; $n <= 9; $n++) {
             $candidate = $this->numbered($base, (string) $n);
             if ($this->acceptable($candidate) && !isset($seen[$candidate])) {
@@ -402,8 +560,16 @@ final class UsernameGenerator
                 yield $candidate;
             }
         }
+    }
 
-        // Random numbers, one digit longer every ten tries, and long enough to reach the minimum length.
+    /**
+     * Random numbers, one digit longer every ten tries, and long enough to reach the minimum length.
+     *
+     * @param array<string, true> $seen
+     * @return Generator<int, string>
+     */
+    private function randomCandidates(string $base, array &$seen): Generator
+    {
         $shortfall = $this->minLength - strlen($base);
         for ($try = 0; $try < $this->maxAttempts; $try++) {
             $digits = min(max(2 + intdiv($try, 10), $shortfall), 9);
@@ -415,6 +581,162 @@ final class UsernameGenerator
                 yield $candidate;
             }
         }
+    }
+
+    /**
+     * The parts of the name a person goes by, in the order they are written.
+     *
+     * @return list<array{string, string}> each part and its role: given, middle or family
+     */
+    private function displayParts(ParsedName $parsed, bool $withMiddle = false): array
+    {
+        if ($parsed->given === '') {
+            return [];
+        }
+
+        $given = [$parsed->given, 'given'];
+        $middle = array_map(static fn (string $m): array => [$m, 'middle'], $parsed->middle);
+
+        if ($parsed->patronymic) {
+            return [$given, ...$middle];
+        }
+        if ($parsed->family === null) {
+            return [$given];
+        }
+
+        $family = [$parsed->family, 'family'];
+
+        // Family name first, as in "Tan Wei Ming" and "Nguyễn Văn An"; Russian is shown given name first.
+        if ($parsed->order === NameOrder::FamilyFirst && preg_match('/\p{Cyrillic}/u', $parsed->family) !== 1) {
+            return [$family, ...$middle, $given];
+        }
+
+        return $withMiddle ? [$given, ...$middle, $family] : [$given, $family];
+    }
+
+    /** "AHMAD" and "ahmad" become "Ahmad", "o'brien" "O'Brien"; "van" stays lowercase after the first word. */
+    private function capitalize(string $word, bool $first): string
+    {
+        if (preg_match('/\p{Lu}|\p{Ll}/u', $word) !== 1 || ($word !== mb_strtoupper($word) && $word !== mb_strtolower($word))) {
+            return $word;
+        }
+
+        $lower = mb_strtolower($word);
+        if (!$first && in_array($lower, self::LOWERCASE_PARTICLES, true)) {
+            return $lower;
+        }
+
+        return (string) preg_replace_callback(
+            "/(?<=\\b[OoDd]['’])\\p{Ll}/u",
+            static fn (array $m): string => mb_strtoupper($m[0]),
+            mb_convert_case($lower, MB_CASE_TITLE),
+        );
+    }
+
+    /**
+     * Usernames like the one typed: itself cleaned up, then with 1 to 9; then from the name;
+     * then the typed one with random numbers when there is no name.
+     *
+     * @param string|array{given?: ?string, family?: ?string}|null $name
+     * @return Generator<int, string>
+     */
+    private function similar(string $username, string|array|null $name): Generator
+    {
+        $seen = [$username => true];
+        $ascii = (string) preg_replace_callback('/[^\x00-\x7F]+/u', fn (array $m): string => $this->romanizer->romanize($m[0]), $username);
+        $base = $this->cut($this->clean($ascii), $this->maxLength);
+
+        if ($base !== '') {
+            if ($this->acceptable($base) && !isset($seen[$base])) {
+                $seen[$base] = true;
+                yield $base;
+            }
+            yield from $this->sequentialCandidates($base, $seen);
+        }
+
+        if ($name !== null) {
+            foreach ($this->candidates($name) as $candidate) {
+                if (!isset($seen[$candidate])) {
+                    $seen[$candidate] = true;
+                    yield $candidate;
+                }
+            }
+        } elseif ($base !== '') {
+            yield from $this->randomCandidates($base, $seen);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function problems(string $username): array
+    {
+        $problems = [];
+
+        if (preg_match_all('/[^a-z0-9._-]/u', $username, $matches) > 0) {
+            $characters = array_map(
+                static fn (string $c): string => $c === ' ' ? 'spaces' : '"'.$c.'"',
+                array_values(array_unique($matches[0])),
+            );
+            $problems[] = sprintf('Use only letters a-z, digits, ".", "_" and "-"; remove %s.', implode(', ', $characters));
+        }
+
+        $length = mb_strlen($username);
+        if ($length < $this->minLength) {
+            $problems[] = sprintf('Use at least %d characters; this has %d.', $this->minLength, $length);
+        } elseif ($length > $this->maxLength) {
+            $problems[] = sprintf('Use at most %d characters; this has %d.', $this->maxLength, $length);
+        }
+
+        if (preg_match('/^[._-]|[._-]$/', $username) === 1) {
+            $problems[] = 'Start and end with a letter or digit.';
+        }
+        if (preg_match('/[._-]{2}/', $username) === 1) {
+            $problems[] = 'Don\'t put ".", "_" or "-" next to each other.';
+        }
+        if (in_array($username, $this->reserved, true)) {
+            $problems[] = sprintf('"%s" is reserved.', $username);
+        }
+
+        return $problems;
+    }
+
+    /** The generator with the taken callbacks given whole addresses at the domain. */
+    private function forEmail(string $domain): self
+    {
+        $clone = clone $this;
+        $suffix = '@'.$domain;
+
+        if ($this->taken !== null) {
+            $taken = $this->taken;
+            $clone->taken = static fn (string $local): bool => $taken($local.$suffix);
+        }
+
+        if ($this->takenIn !== null) {
+            $takenIn = $this->takenIn;
+            $clone->takenIn = static function (array $locals) use ($takenIn, $suffix): array {
+                $used = [];
+                foreach ($takenIn(array_map(static fn (string $local): string => $local.$suffix, $locals)) as $address) {
+                    $address = strtolower((string) $address);
+                    $used[] = str_ends_with($address, $suffix) ? substr($address, 0, -strlen($suffix)) : $address;
+                }
+
+                return $used;
+            };
+        }
+
+        return $clone;
+    }
+
+    private static function emailDomain(string $domain): string
+    {
+        $clean = strtolower(ltrim(trim($domain), '@'));
+
+        if (preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $clean) !== 1) {
+            throw new InvalidArgumentException(sprintf('Email domain must look like "example.com"; got "%s".', $domain));
+        }
+
+        return $clean;
     }
 
     private function withoutPrefixes(ParsedName $parsed): ParsedName
@@ -448,7 +770,7 @@ final class UsernameGenerator
      */
     private function values(ParsedName $parsed): array
     {
-        $first = $this->romanizer->romanize($parsed->given);
+        $first = $this->romanizer->romanizeGiven($parsed->given, $parsed->family);
         $last = $parsed->family === null ? '' : $this->romanizer->romanizeFamily($parsed->family);
         $middles = array_values(array_filter(array_map($this->romanizer->romanize(...), $parsed->middle)));
 

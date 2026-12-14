@@ -467,6 +467,22 @@ return [
         'format' => '{family} {given}',
         'expect' => '{given}.{family}',
     ],
+    'Japanese (kanji)' => [
+        'given' => ['太郎' => 'taro', '健太' => 'kenta', '翔太' => 'shota', '大輔' => 'daisuke', '直樹' => 'naoki',
+            '花子' => 'hanako', '陽子' => 'yoko', '美咲' => 'misaki', '結衣' => 'yui', '恵' => 'megumi'],
+        'family' => ['佐藤' => 'sato', '鈴木' => 'suzuki', '高橋' => 'takahashi', '田中' => 'tanaka', '伊藤' => 'ito',
+            '渡辺' => 'watanabe', '山本' => 'yamamoto', '中村' => 'nakamura', '小林' => 'kobayashi', '長谷川' => 'hasegawa'],
+        'format' => '{family} {given}',
+        'expect' => '{given}.{family}',
+    ],
+    'Japanese (kanji, unspaced)' => [
+        'given' => ['一郎' => 'ichiro', '健' => 'ken', '拓也' => 'takuya', '亮' => 'ryo', '大樹' => 'daiki',
+            '愛' => 'ai', '優子' => 'yuko', '真央' => 'mao', '葵' => 'aoi', '千尋' => 'chihiro'],
+        'family' => ['山田' => 'yamada', '吉田' => 'yoshida', '松本' => 'matsumoto', '井上' => 'inoue', '木村' => 'kimura',
+            '斎藤' => 'saito', '清水' => 'shimizu', '佐々木' => 'sasaki', '加藤' => 'kato', '山口' => 'yamaguchi'],
+        'format' => '{family}{given}',
+        'expect' => '{given}.{family}',
+    ],
     'Japanese (katakana)' => [
         'given' => ['タロウ' => 'taro', 'ハナコ' => 'hanako', 'ユウキ' => 'yuki', 'サクラ' => 'sakura', 'ケンタ' => 'kenta',
             'ユイ' => 'yui', 'ヒロシ' => 'hiroshi', 'アオイ' => 'aoi', 'ダイスケ' => 'daisuke', 'メグミ' => 'megumi'],
@@ -507,6 +523,14 @@ return [
         'family' => ['Nguyen' => 'nguyen', 'Tran' => 'tran', 'Le' => 'le', 'Pham' => 'pham', 'Hoang' => 'hoang', 'Huynh' => 'huynh',
             'Phan' => 'phan', 'Vu' => 'vu', 'Vo' => 'vo', 'Dang' => 'dang'],
         'format' => '{family} Van {given}',
+        'expect' => '{given}.{family}',
+    ],
+    'Thai' => [
+        'given' => ['สมชาย' => 'somchai', 'สมศักดิ์' => 'somsak', 'ประเสริฐ' => 'prasoet', 'วิชัย' => 'wichai', 'สุนทร' => 'sunthon',
+            'มาลี' => 'mali', 'สุภาพร' => 'suphaphon', 'กาญจนา' => 'kanchana', 'นภา' => 'napha', 'ศิริพร' => 'siriphon'],
+        'family' => ['ใจดี' => 'chaidi', 'ศรีสุข' => 'sisuk', 'แซ่ตั้ง' => 'saetang', 'วงศ์สวัสดิ์' => 'wongsawat', 'ทองดี' => 'thongdi',
+            'สุขสม' => 'suksom', 'ชินวัตร' => 'chinwat', 'กิตติศักดิ์' => 'kittisak', 'ทองคำ' => 'thongkham', 'บุญมี' => 'bunmi'],
+        'format' => '{given} {family}',
         'expect' => '{given}.{family}',
     ],
     'Thai (Latin letters)' => [
