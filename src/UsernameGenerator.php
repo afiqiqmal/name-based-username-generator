@@ -642,10 +642,10 @@ final class UsernameGenerator
 
     /**
      * @param array<string, true> $seen
-     * @param list<string>|null $allowed null to number a typed username without the blocked-word check
+     * @param list<string> $allowed
      * @return Generator<int, string>
      */
-    private function sequentialCandidates(string $base, array &$seen, ?array $allowed): Generator
+    private function sequentialCandidates(string $base, array &$seen, array $allowed): Generator
     {
         for ($n = 1; $n <= 9; $n++) {
             $candidate = $this->numbered($base, (string) $n, $allowed);
@@ -755,7 +755,7 @@ final class UsernameGenerator
                 $seen[$base] = true;
                 yield $base;
             }
-            yield from $this->sequentialCandidates($base, $seen, null);
+            yield from $this->sequentialCandidates($base, $seen, $allowed);
         }
 
         if ($name !== null) {
@@ -985,12 +985,10 @@ final class UsernameGenerator
         return $candidate === '' ? null : $candidate;
     }
 
-    /** @param list<string>|null $allowed */
-    private function numbered(string $base, string $number, ?array $allowed): string
+    /** @param list<string> $allowed */
+    private function numbered(string $base, string $number, array $allowed): string
     {
-        $length = $this->maxLength - strlen($number);
-
-        return ($allowed === null ? $this->cut($base, $length) : $this->inoffensiveCut($base, $length, $allowed)).$number;
+        return $this->inoffensiveCut($base, $this->maxLength - strlen($number), $allowed).$number;
     }
 
     /**

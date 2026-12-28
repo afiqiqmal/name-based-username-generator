@@ -329,6 +329,18 @@ final class UsernameGeneratorTest extends TestCase
         $this->assertSame('kaikongkim', $generator->patterns(['{initials}', '{first}{last}'])->generate('Kim Kai Kong'));
     }
 
+    public function testCheckNeverSuggestsWhatItRefuses(): void
+    {
+        $generator = UsernameGenerator::make();
+        $name = 'Mohammed bin Salman Al Saud';
+        $suggestions = $generator->check('mohammedbinsalmanalsaud', $name, 9)->suggestions;
+
+        $this->assertCount(9, $suggestions);
+        foreach ($suggestions as $suggestion) {
+            $this->assertSame([], $generator->check($suggestion, $name)->problems, $suggestion);
+        }
+    }
+
     public function testBlockedWordsInTheOwnNameAreAllowed(): void
     {
         $this->assertSame('dicksmith', UsernameGenerator::make()->generate('Dick Smith'));
