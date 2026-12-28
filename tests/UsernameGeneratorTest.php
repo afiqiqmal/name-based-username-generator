@@ -575,4 +575,60 @@ final class UsernameGeneratorTest extends TestCase
         $this->assertSame('ilham.aliyev', $generator->generate('İlham Heydər oğlu Əliyev'));
         $this->assertSame('kofi.mensa', $generator->generate('Kɔfi Mɛnsa'));
     }
+
+    public function testCuttingAndNumberingDoNotLeaveABlockedWord(): void
+    {
+        $suggestions = UsernameGenerator::make()->maxLength(10)->suggest('Bianca Nalbandian', 20);
+
+        $this->assertCount(20, $suggestions);
+        $this->assertSame([], preg_grep('/anal\d*$/', $suggestions));
+        $this->assertSame('biancana', UsernameGenerator::make()->patterns(['{first}{last}'])->maxLength(9)->generate('Bianca Nalbandian'));
+        // A blocked word inside one part of the name is still allowed after cutting.
+        $this->assertSame('dicksmi', UsernameGenerator::make()->patterns(['{first}{last}'])->maxLength(7)->generate('Dick Smith'));
+    }
+
+    public function testBlockedWordAcrossTwoMiddleNamesIsNotAllowed(): void
+    {
+        $this->assertNotContains('analim', UsernameGenerator::make()->suggest('Ali Ana Lim bin Omar', 9));
+    }
+
+    public function testInvalidUtf8KeepsTheName(): void
+    {
+        $generator = UsernameGenerator::make();
+
+        $this->assertSame('jossmith', $generator->generate("Jos\xE9 Smith"));
+        $this->assertSame('jossmith', $generator->generate(['given' => "Jos\xE9", 'family' => 'Smith']));
+        $this->assertSame('Jos? Smith', $generator->displayName("Jos\xE9 Smith"));
+    }
+
+    public function testMinimumLengthFarBeyondTheName(): void
+    {
+        $this->assertMatchesRegularExpression('/^al\d{13,18}$/', UsernameGenerator::make()->length(15, 20)->generate('Al'));
+    }
+
+    public function testDisplayNameCapitalizesDottedInitials(): void
+    {
+        $this->assertSame('J.R.R. Tolkien', UsernameGenerator::make()->displayName('J.R.R. TOLKIEN'));
+    }
+
+    public function testChineseGivenNameBinIsKept(): void
+    {
+        $this->assertSame('binwang', UsernameGenerator::make()->generate('王 bin'));
+    }
+
+    public function testKatakanaVi(): void
+    {
+        $this->assertSame('vikutoria', UsernameGenerator::make()->generate('ヴィクトリア'));
+    }
+
+    public function testCheckOnlySuggestsUsernamesItAccepts(): void
+    {
+        $generator = UsernameGenerator::make()->taken(static fn (string $u): bool => $u === 'naz');
+        $suggestions = $generator->check('naz', 'Naz')->suggestions;
+
+        $this->assertCount(5, $suggestions);
+        foreach ($suggestions as $suggestion) {
+            $this->assertSame([], $generator->check($suggestion, 'Naz')->problems);
+        }
+    }
 }

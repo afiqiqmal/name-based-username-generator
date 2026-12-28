@@ -112,6 +112,12 @@ final class Romanizer
         'ə' => 'a', 'Ə' => 'A', 'ǝ' => 'e', 'Ǝ' => 'E', 'ɔ' => 'o', 'Ɔ' => 'O', 'ɣ' => 'g', 'Ɣ' => 'G', 'ʒ' => 'z', 'Ʒ' => 'Z',
     ];
 
+    /** ICU writes ヴィ as "vui". */
+    private const KANA_V = [
+        'ヴァ' => 'va', 'ヴィ' => 'vi', 'ヴェ' => 've', 'ヴォ' => 'vo',
+        'ゔぁ' => 'va', 'ゔぃ' => 'vi', 'ゔぇ' => 've', 'ゔぉ' => 'vo',
+    ];
+
     /** @var array<string, string>|null */
     private static ?array $commonNames = null;
 
@@ -182,7 +188,7 @@ final class Romanizer
             default => self::INDIC_RULES,
         };
 
-        $latin = self::transliterator(':: Any-Latin; '.$rules.' :: Latin-ASCII; :: Lower;')->transliterate(strtr($word, self::LATIN_EXTRA));
+        $latin = self::transliterator(':: Any-Latin; '.$rules.' :: Latin-ASCII; :: Lower;')->transliterate(strtr($word, self::LATIN_EXTRA + self::KANA_V));
 
         $latin = $this->latinOnly($latin === false ? '' : $latin);
 

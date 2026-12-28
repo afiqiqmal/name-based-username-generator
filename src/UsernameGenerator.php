@@ -402,7 +402,7 @@ final class UsernameGenerator
         }
 
         $username = mb_strtolower(trim($username));
-        $allowed = $name === null ? [] : $this->allowedWords($this->values($this->parse($name)));
+        $allowed = $name === null ? [] : $this->allowedWords($this->parse($name));
         $problems = $this->problems($username, $allowed);
         $available = $problems === [] && iterator_to_array($this->free([$username]), false) !== [];
 
@@ -413,6 +413,10 @@ final class UsernameGenerator
         $list = [];
         if (!$available && $suggestions > 0) {
             foreach ($this->available($this->similar($username, $name, $allowed)) as $candidate) {
+                // A number that check() reads as a letter can spell a word: "naz1" is "nazi".
+                if ($this->offensive($candidate, $allowed, typed: true) && !$this->offensive($candidate, $allowed)) {
+                    continue;
+                }
                 $list[] = $candidate;
                 if (count($list) === $suggestions) {
                     break;
@@ -595,7 +599,7 @@ final class UsernameGenerator
         $seen = [];
         $base = null;
 
-        $allowed = $this->allowedWords($values);
+        $allowed = $this->allowedWords($parsed);
 
         foreach ($parsed->patronymic ? $this->patronymicPatterns : $this->patterns as $pattern) {
             $candidate = $this->render($pattern, $values);
@@ -611,34 +615,40 @@ final class UsernameGenerator
         }
 
         // A long name whose every pattern is too long: the best one, shortened.
-        if ($base !== null && $seen === [] && $this->acceptable($base = $this->cut($base, $this->maxLength))) {
-            $seen[$base] = true;
-            yield $base;
+        if ($base !== null && $seen === []) {
+            $short = $this->inoffensiveCut($base, $this->maxLength, $allowed);
+            if ($this->acceptable($short)) {
+                $seen[$short] = true;
+                yield $short;
+            }
+            $base = $this->cut($base, $this->maxLength);
         }
 
-        yield from $this->numberedCandidates($base ?? $this->fallback, $seen);
+        yield from $this->numberedCandidates($base ?? $this->fallback, $seen, $allowed);
     }
 
     /**
      * The base with 1 to 9 added, then random numbers.
      *
      * @param array<string, true> $seen candidates already given, updated
+     * @param list<string> $allowed blocked words in the person's own name
      * @return Generator<int, string>
      */
-    private function numberedCandidates(string $base, array &$seen): Generator
+    private function numberedCandidates(string $base, array &$seen, array $allowed): Generator
     {
-        yield from $this->sequentialCandidates($base, $seen);
-        yield from $this->randomCandidates($base, $seen);
+        yield from $this->sequentialCandidates($base, $seen, $allowed);
+        yield from $this->randomCandidates($base, $seen, $allowed);
     }
 
     /**
      * @param array<string, true> $seen
+     * @param list<string>|null $allowed null to number a typed username without the blocked-word check
      * @return Generator<int, string>
      */
-    private function sequentialCandidates(string $base, array &$seen): Generator
+    private function sequentialCandidates(string $base, array &$seen, ?array $allowed): Generator
     {
         for ($n = 1; $n <= 9; $n++) {
-            $candidate = $this->numbered($base, (string) $n);
+            $candidate = $this->numbered($base, (string) $n, $allowed);
             if ($this->acceptable($candidate) && !isset($seen[$candidate])) {
                 $seen[$candidate] = true;
                 yield $candidate;
@@ -650,15 +660,21 @@ final class UsernameGenerator
      * Random numbers, one digit longer every ten tries, and long enough to reach the minimum length.
      *
      * @param array<string, true> $seen
+     * @param list<string> $allowed
      * @return Generator<int, string>
      */
-    private function randomCandidates(string $base, array &$seen): Generator
+    private function randomCandidates(string $base, array &$seen, array $allowed): Generator
     {
         $shortfall = $this->minLength - strlen($base);
         for ($try = 0; $try < $this->maxAttempts; $try++) {
-            $digits = min(max(2 + intdiv($try, 10), $shortfall), 9);
-            $number = (string) $this->randomizer->getInt(10 ** ($digits - 1), 10 ** $digits - 1);
-            $candidate = $this->numbered($base, $number);
+            $digits = max(min(2 + intdiv($try, 10), 9), $shortfall);
+            $head = min($digits, 9);
+            $number = (string) $this->randomizer->getInt(10 ** ($head - 1), 10 ** $head - 1);
+            // A minimum length more than 9 digits past the name.
+            while (strlen($number) < $digits) {
+                $number .= $this->randomizer->getInt(0, 9);
+            }
+            $candidate = $this->numbered($base, $number, $allowed);
 
             if ($this->acceptable($candidate) && !isset($seen[$candidate])) {
                 $seen[$candidate] = true;
@@ -698,7 +714,7 @@ final class UsernameGenerator
         return $withMiddle ? [$given, ...$middle, $family] : [$given, $family];
     }
 
-    /** "AHMAD" and "ahmad" become "Ahmad", "o'brien" "O'Brien"; "van" stays lowercase after the first word. */
+    /** "AHMAD" and "ahmad" become "Ahmad", "o'brien" "O'Brien", "j.r." "J.R."; "van" stays lowercase after the first word. */
     private function capitalize(string $word, bool $first): string
     {
         if (preg_match('/\p{Lu}|\p{Ll}/u', $word) !== 1 || ($word !== mb_strtoupper($word) && $word !== mb_strtolower($word))) {
@@ -711,7 +727,7 @@ final class UsernameGenerator
         }
 
         return (string) preg_replace_callback(
-            "/(?<=\\b[OoDd]['’])\\p{Ll}/u",
+            "/(?:(?<=\\b[OoDd]['’])|(?<=\\.))\\p{Ll}/u",
             static fn (array $m): string => mb_strtoupper($m[0]),
             mb_convert_case($lower, MB_CASE_TITLE),
         );
@@ -739,7 +755,7 @@ final class UsernameGenerator
                 $seen[$base] = true;
                 yield $base;
             }
-            yield from $this->sequentialCandidates($base, $seen);
+            yield from $this->sequentialCandidates($base, $seen, null);
         }
 
         if ($name !== null) {
@@ -750,7 +766,7 @@ final class UsernameGenerator
                 }
             }
         } elseif ($base !== '') {
-            yield from $this->randomCandidates($base, $seen);
+            yield from $this->randomCandidates($base, $seen, $allowed);
         }
     }
 
@@ -797,14 +813,14 @@ final class UsernameGenerator
     /**
      * The blocked words in the person's own name, which their usernames may contain.
      *
-     * @param array<string, string> $values
      * @return list<string>
      */
-    private function allowedWords(array $values): array
+    private function allowedWords(ParsedName $parsed): array
     {
+        $values = $this->values($parsed);
         $parts = array_map(
             static fn (string $part): string => (string) preg_replace('/[^a-z]/', '', $part),
-            [$values['first'], $values['last'], ...explode($this->separator === '' ? ' ' : $this->separator, $values['middle'])],
+            [$values['first'], $values['last'], ...array_map($this->romanizer->romanize(...), $parsed->middle)],
         );
 
         return array_values(array_filter(
@@ -969,9 +985,27 @@ final class UsernameGenerator
         return $candidate === '' ? null : $candidate;
     }
 
-    private function numbered(string $base, string $number): string
+    /** @param list<string>|null $allowed */
+    private function numbered(string $base, string $number, ?array $allowed): string
     {
-        return $this->cut($base, $this->maxLength - strlen($number)).$number;
+        $length = $this->maxLength - strlen($number);
+
+        return ($allowed === null ? $this->cut($base, $length) : $this->inoffensiveCut($base, $length, $allowed)).$number;
+    }
+
+    /**
+     * The value cut to the length, and further while cutting leaves a blocked word at an end.
+     *
+     * @param list<string> $allowed
+     */
+    private function inoffensiveCut(string $value, int $length, array $allowed): string
+    {
+        $cut = $this->cut($value, $length);
+        while ($cut !== '' && $cut !== $value && $this->offensive($cut, $allowed)) {
+            $cut = $this->cut($cut, strlen($cut) - 1);
+        }
+
+        return $cut;
     }
 
     /** Keeps only a-z, 0-9 and separators, never two separators in a row or one at either end. */

@@ -205,6 +205,8 @@ final class NameParser
 
     private function clean(string $name): string
     {
+        // Invalid bytes (a Latin-1 "é") would make every /u regex below return nothing.
+        $name = mb_scrub($name, 'UTF-8');
         $name = Normalizer::normalize($name, Normalizer::FORM_C) ?: $name;
 
         // Nicknames: Robert "Bob" Smith, Robert (Bob) Smith, Robert 'Bob' Smith.
@@ -332,7 +334,7 @@ final class NameParser
     private function stripTrailingConnectors(array $tokens): array
     {
         // "Wang Bin", "Li Bin": a Chinese given name, not a connector.
-        if (count($tokens) === 2 && in_array($this->fold($tokens[0]), self::ROMANIZED_SURNAMES, true)) {
+        if (count($tokens) === 2 && in_array($this->fold((string) transliterator_transliterate('Any-Latin', $tokens[0])), self::ROMANIZED_SURNAMES, true)) {
             return $tokens;
         }
 
@@ -408,10 +410,21 @@ final class NameParser
             return null;
         }
 
-        foreach ($keys as $i => $key) {
-            $rest = array_slice($tokens, $i + 1);
+        // Only syllables may follow the family name: check once, not again after every candidate.
+        $lastOther = 0;
+        foreach ($tokens as $i => $token) {
+            if (!$this->allSyllables([$token])) {
+                $lastOther = $i;
+            }
+        }
 
-            if ($rest === [] || !in_array($key, self::ROMANIZED_SURNAMES, true) || !$this->allSyllables($rest)) {
+        foreach ($keys as $i => $key) {
+            if ($i < $lastOther || !in_array($key, self::ROMANIZED_SURNAMES, true)) {
+                continue;
+            }
+
+            $rest = array_slice($tokens, $i + 1);
+            if ($rest === []) {
                 continue;
             }
 
